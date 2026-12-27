@@ -23,14 +23,12 @@
 #         Install the universal rules as the user-global instructions
 #         ${DSH_HOME:-~/.dsh}/AGENTS.md, so DSH loads them in every session,
 #         and the skills into ~/.agents/skills, which DSH reads as well. The
-#         MCP server and the delegation persona are profile rows rather than
-#         config files of their own: they go into the marked block at the end of
-#         the home-level cordis.patch.yml. The rows raise the
-#         instructions byte budget so the whole AGENTS.md is injected instead
-#         of being cut off.
+#         delegation persona and the instructions byte budget, raised so the
+#         whole AGENTS.md is injected instead of being cut off, are rows in the
+#         marked block at the end of the home-level cordis.patch.yml.
 #
 # opencode mode
-#         Copy the flat AGENTS.md, the MCP server and a plugin that runs
+#         Copy the flat AGENTS.md and a plugin that runs
 #         hooks/registrations.json into ${XDG_CONFIG_HOME:-~/.config}/opencode,
 #         and the skills into ~/.claude/skills, which opencode reads as well.
 #
@@ -68,9 +66,9 @@ Usage: $0 <claude|codex|cursor|deepseek|opencode|all> [--lang=ru|en]
   cursor   build the .mdc rule set into ~/.cursor/rules, copy skills into
            ~/.agents/skills
   deepseek build AGENTS.md, copy it to ${DSH_HOME:-~/.dsh}/AGENTS.md, copy
-           skills into ~/.agents/skills and add the MCP and delegation rows
-           to the DSH home patch
-  opencode build AGENTS.md, copy it, the MCP server and the hooks plugin into
+           skills into ~/.agents/skills and add the delegation row to
+           the DSH home patch
+  opencode build AGENTS.md, copy it and the hooks plugin into
            ${XDG_CONFIG_HOME:-~/.config}/opencode, skills into ~/.claude/skills
   all      all five
 
@@ -123,14 +121,6 @@ require_deps() {
   exit 1
 }
 
-# MCP servers referenced by core rules (rules/process/code-navigation.md → code-skeleton).
-# Each entry is registered in ~/.claude.json or ~/.codex/config.toml depending
-# on the install mode, after a single global npm install.
-ensure_core_mcp_packages() {
-  echo "[mcp/core]"
-  ensure_mcp_npm_global "code-skeleton-mcp" "code-skeleton-mcp" >/dev/null || true
-}
-
 install_claude() {
   echo "[claude]"
   write_generated "$AGENT_HOME/.claude/CLAUDE.md" \
@@ -142,7 +132,6 @@ install_claude() {
   remove_hook "$AGENT_HOME/.claude/hooks/lsp-reminder.sh" "PreToolUse"
   install_registered_hooks "$REPO_ROOT/hooks/registrations.json" "$AGENT_HOME/.claude/hooks"
 
-  register_core_mcp_claude
   install_teams_env
 }
 
@@ -158,7 +147,6 @@ install_codex() {
   install_skills "$REPO_ROOT/skills" "$AGENT_HOME/.agents/skills"
   cleanup_legacy_codex_skills "$REPO_ROOT/skills"
 
-  register_core_mcp_codex
   install_codex_subagents
 }
 
@@ -177,8 +165,6 @@ install_opencode() {
   install_harness_hooks "$REPO_ROOT" "$HARNESS_HOOKS_DIR"
   write_generated "$OPENCODE_CONFIG_DIR/plugins/coding-agent-config.js" \
     "$(opencode_plugin_stub "$HARNESS_HOOKS_DIR")"
-
-  register_core_mcp_opencode
 }
 
 install_deepseek_mode() {
@@ -197,8 +183,6 @@ install_cursor() {
   # ~/.agents/skills is read by Codex and Cursor alike, so both modes share one
   # copy instead of installing the same skill twice.
   install_skills "$REPO_ROOT/skills" "$AGENT_HOME/.agents/skills"
-
-  register_core_mcp_cursor
 }
 
 case "$MODE" in
@@ -207,7 +191,6 @@ case "$MODE" in
 esac
 
 require_deps
-ensure_core_mcp_packages
 remove_retired_codex_review
 
 case "$MODE" in

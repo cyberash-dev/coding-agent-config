@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # PreToolUse hook on Grep|Read. The reminders follow
-# rules/process/code-navigation.md: LSP for a Grep by identifier, the
-# code-skeleton MCP for a Read of a large source file. It never blocks and never
-# decides the permission.
+# rules/process/code-navigation.md: LSP for a Grep by identifier and
+# for the outline of a large source file before a Read. It never blocks and
+# never decides the permission.
 #
 # Stdin format: {"tool_name":"Read|Grep","tool_input":{...}}
 
@@ -29,14 +29,13 @@ emit() {
 
 case "$TOOL" in
   Read)
-    # The languages code-skeleton-mcp parses.
     case "$FILE_PATH" in
       *.py|*.pyi|*.go|*.ts|*.tsx|*.js|*.jsx) ;;
       *) exit 0 ;;
     esac
     [[ -f "$FILE_PATH" ]] || exit 0
     [[ "$(wc -l < "$FILE_PATH")" -ge "$OUTLINE_MIN_LINES" ]] || exit 0
-    emit "Reminder: this file is over 200 lines. If you are reading it to understand its structure (an outline, one function body, class signatures), prefer mcp__code-skeleton__get_outline / get_function / get_class, then Read the part you need with offset/limit. Read the whole file when you are about to Edit it."
+    emit "Reminder: this file is over 200 lines. If you are reading it to understand its structure (an outline, class signatures), prefer the builtin LSP documentSymbol, then Read the part you need with offset/limit. Read the whole file when you are about to Edit it."
     ;;
   Grep)
     case "$GLOB" in

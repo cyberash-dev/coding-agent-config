@@ -113,7 +113,7 @@ dropped from the index) and leaves everything else in
 that directory alone.
 
 Required on every platform: `bash`, `jq`, `awk`. `node` + `npm` are optional —
-without them the MCP registration is skipped with a warning and everything else
+without them the `agent-sdd` setup is skipped with a warning and everything else
 installs. `install.sh` checks for the required tools before it mutates
 anything, so a missing `jq` aborts the run cleanly instead of leaving a
 half-install.
@@ -176,16 +176,14 @@ Windows.
 | Claude Code | `$AGENT_HOME/.claude/settings.json` (mutated) | hook entries idempotently upserted; `env` |
 | Claude Code | `$AGENT_HOME/.claude/skills/<name>` (copied per skill) | `skills/<name>/` |
 | Codex CLI / IDE | `${CODEX_HOME:-$AGENT_HOME/.codex}/AGENTS.md` (copied) | `build/AGENTS.md` |
-| Codex CLI / IDE | `${CODEX_HOME:-$AGENT_HOME/.codex}/config.toml` (mutated) | `[mcp_servers.<name>]`; `features.multi_agent` + `agents.enabled` |
+| Codex CLI / IDE | `${CODEX_HOME:-$AGENT_HOME/.codex}/config.toml` (mutated) | `features.multi_agent` + `agents.enabled` |
 | Codex CLI / IDE | `$AGENT_HOME/.agents/skills/<name>` (copied per skill) | `skills/<name>/` |
 | Cursor | `$AGENT_HOME/.cursor/rules/<code\|process>-<name>.mdc` (generated, one per rule) | `build/cursor/rules/`, built from `CLAUDE.md` + `rules/` |
-| Cursor | `$AGENT_HOME/.cursor/mcp.json` (mutated)    | `mcpServers.<name>`                   |
 | Cursor | `$AGENT_HOME/.agents/skills/<name>` (copied per skill) | shared with the Codex target above |
 | DeepSeek Harness | `${DSH_HOME:-$AGENT_HOME/.dsh}/AGENTS.md` (copied) | `build/AGENTS.deepseek.md`         |
 | DeepSeek Harness | `$AGENT_HOME/.agents/skills/<name>` (copied per skill) | `skills/<name>/` |
-| DeepSeek Harness | `${DSH_HOME:-$AGENT_HOME/.dsh}/cordis.patch.yml` (mutated) | `dsh-mcp-client` row for `code-skeleton`, `agent-instructions` budget and teams persona rows |
+| DeepSeek Harness | `${DSH_HOME:-$AGENT_HOME/.dsh}/cordis.patch.yml` (mutated) | `agent-instructions` budget and teams persona rows |
 | opencode | `${XDG_CONFIG_HOME:-$AGENT_HOME/.config}/opencode/AGENTS.md` (copied) | `build/AGENTS.md` |
-| opencode | `…/opencode/opencode.json` (mutated) | `mcp.<name>` |
 | opencode | `…/opencode/plugins/coding-agent-config.js` (generated) | points at the hooks directory below |
 | opencode | `$AGENT_HOME/.coding-agent-config/harness-hooks` (copied) | `hooks/` + `harnesses/` |
 | opencode | `$AGENT_HOME/.claude/skills/<name>` (copied per skill) | shared with the Claude Code target above |
@@ -209,8 +207,7 @@ run: its hook entries, its two skills and its files under
 Re-running with the same flags changes nothing: only the generated `CLAUDE.md`
 and `AGENTS.md` are written again, since agent-sdd appends its block after the
 copy. Identical copies are
-skipped, and the config files (`settings.json`, `.claude.json`, `config.toml`,
-`mcp.json`) are only rewritten when the result actually differs,
+skipped, and the config files (`settings.json`, `config.toml`) are only rewritten when the result actually differs,
 so a repeat install leaves no new `.bak` behind.
 
 If an older install created repo-owned skill symlinks under
@@ -259,34 +256,6 @@ agent a message only when it *refuses* the action, and `beforeReadFile` cannot
 inject context at all. The same guidance reaches Cursor as the always-applied
 `process-code-navigation.mdc` rule instead.
 
-### MCP servers
-
-The install also registers MCP servers referenced by the rules into
-`~/.claude.json` (`mcpServers.<name>`), `~/.codex/config.toml`
-(`[mcp_servers.<name>]`), `~/.cursor/mcp.json` (`mcpServers.<name>`, with no
-`type` key — Cursor infers stdio from `command`) and opencode's `opencode.json`
-(`mcp.<name>`; a file with comments is left alone with a warning). Each file is backed up to
-`<path>.bak.<TS>` the first time a run actually changes it.
-
-| MCP | npm package | Installed when | Env vars |
-|---|---|---|---|
-| `code-skeleton` | `code-skeleton-mcp` (public npm) | always | — |
-
-A missing package is installed with `npm install -g <pkg>@latest`. When npm has
-a newer version than the installed one, the script asks before updating; without
-a terminal it keeps the installed version and says so. Other MCP entries you have in
-`~/.claude.json`, `~/.codex/config.toml` or `~/.cursor/mcp.json` are left
-untouched; only the names listed above are upserted.
-
-On macOS and Linux the registered `command` is the absolute path to the
-installed bin. On Windows npm installs a `.cmd` shim, which the agent cannot
-spawn without a shell, so the package's own JS entry point is registered as
-`node <path>` instead (falling back to `cmd /c <bin>` if it cannot be
-resolved).
-
-If `npm install -g` fails (no network, missing registry auth, etc.), the
-MCP is skipped with a warning rather than aborting the whole install.
-
 ### DeepSeek Harness
 
 DSH has no separate config file for rules, MCP servers or hooks the way the
@@ -299,9 +268,9 @@ therefore splits the install:
   that file as the user-global baseline of every session, so a project without
   its own `AGENTS.md`/`CLAUDE.md` still gets them.
 - **Skills** land in `~/.agents/skills`, the same root Codex and Cursor read.
-- **MCP, the teams persona and the instructions budget** are
+- **The teams persona and the instructions budget** are
   rows in the home-level patch `$DSH_HOME/cordis.patch.yml`, which applies on
-  top of every profile. `code-skeleton` is mounted through `dsh-mcp-client`, the persona
+  top of every profile. The persona is mounted
   through `dsh-system-prompt/persona`, and the budget by overriding
   `agent-instructions.maxBytes` (192 KiB: DSH's 64 KiB default is sized for a
   few files, and its own `AGENTS.md` is already more than half of it, so the
@@ -433,8 +402,7 @@ this install should:
    `install_deepseek`, `build_cursor_rules`,
    `ensure_mcp_npm_global`, `ensure_agent_sdd`, `mcp_launch_spec`,
    `register_mcp_claude`, `register_mcp_codex`, `register_mcp_cursor`,
-   `register_core_mcp_claude`, `register_core_mcp_codex`,
-   `register_core_mcp_cursor`, `register_core_mcp_opencode`, etc. with paths inside the extension repo, and
+   `register_mcp_opencode`, etc. with paths inside the extension repo, and
    append its own
    `## <Section>` blocks to `$AGENT_HOME/.claude/CLAUDE.md` after the core
    driver has written it.
@@ -449,6 +417,8 @@ header and remain backwards-compatible across patch releases.
 
 ## Out of scope
 
+- MCP servers: `install.sh` registers none and leaves your entries alone. The
+  `register_mcp_*` helpers exist for downstream repos.
 - `~/.claude/agents/`, `~/.claude/commands/`,
   `~/.claude/projects/*/memory/` — not managed by this repo.
 - Skills you authored yourself in `~/.claude/skills/` or `~/.agents/skills/` —
@@ -456,7 +426,7 @@ header and remain backwards-compatible across patch releases.
 - Rules you keep in `~/.cursor/rules/` yourself — only `.mdc` files this
   repo generated are written or removed there. Cursor's account-synced User
   Rules, project `.cursor/rules/`, and `~/.cursor/plugins/` are not touched.
-- `~/.codex/config.toml` — only `[mcp_servers.<name>]` and
+- `~/.codex/config.toml` — only
   `features.multi_agent` (written by `codex features enable`) and
   `agents.enabled`. Everything else, including `[agents.<name>]` role
   declarations, is left untouched.

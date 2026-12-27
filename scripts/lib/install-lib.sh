@@ -30,8 +30,7 @@
 #   language_section <lang> <templates_dir>
 #   ensure_agent_sdd
 #   mcp_launch_spec <pkg> <bin>
-#   register_core_mcp_claude / register_core_mcp_codex / register_core_mcp_cursor /
-#   register_core_mcp_opencode
+#   register_mcp_claude / register_mcp_codex / register_mcp_cursor
 #   install_harness_hooks / opencode_plugin_stub / register_mcp_opencode (lib/opencode.sh)
 #
 # `ensure_mcp_npm_global <pkg> <bin>` comes from lib/npm-mcp-updates.sh and
@@ -959,9 +958,8 @@ DSH_PATCH_MARKER="# coding-agent-config"
 #                                    orchestration and language sections)
 #   ~/.dsh/AGENTS.md               — that file, installed
 #   ~/.agents/skills               — skills, shared with Codex and Cursor
-#   $DSH_HOME/cordis.patch.yml     — code-skeleton MCP, the delegation
-#                                    persona row and the instructions byte
-#                                    budget
+#   $DSH_HOME/cordis.patch.yml     — the delegation persona row and the
+#                                    instructions byte budget
 #
 # Args:
 #   <repo_root>            this repo, for the templates and build.sh
@@ -995,7 +993,6 @@ install_deepseek() {
 # Rewrite the rows this installer owns in the DSH patch layer:
 #   instructions — the user-global AGENTS.md budget, raised so the whole file
 #                  is injected; only while that file exists
-#   mcp-core     — code-skeleton, while its bin is on PATH
 #   teams        — the delegation authorization
 #
 # A patch replaces the targeted row's whole config rather than merging into it,
@@ -1020,28 +1017,6 @@ install_deepseek_profile_rows() {
   local owned
   owned="$(_dsh_managed_ids "$patch")"
   local insert_block="" update_block=""
-
-  local spec launch_command launch_args
-  if spec="$(mcp_launch_spec "code-skeleton-mcp" "code-skeleton-mcp" 2>/dev/null || true)" \
-     && [[ -n "$spec" ]]; then
-    launch_command="$(printf '%s' "$spec" | jq -r '.command')"
-    launch_args="$(printf '%s' "$spec" | jq -c '.args')"
-    if ! _dsh_has_id "$owned" mcp-core; then
-      insert_block+="    - id: mcp-code-skeleton
-      name: '@deepseek-ai/dsh-mcp-client'
-      config:
-        serverName: code-skeleton
-        transport: stdio
-        command: $(jq -rn --arg v "$launch_command" '$v | tojson')
-"
-      if [[ "$(printf '%s' "$launch_args" | jq 'length')" -gt 0 ]]; then
-        insert_block+="        args: $launch_args"$'\n'
-      fi
-      owned="$owned mcp-core"
-    fi
-  else
-    echo "  ! code-skeleton-mcp not on PATH; skip the MCP row" >&2
-  fi
 
   if [[ -f "$DSH_HOME/AGENTS.md" ]] && ! _dsh_has_id "$owned" instructions; then
     update_block+="- id: agent-instructions
@@ -1765,37 +1740,4 @@ _npm_global_bin_entry() {
   ' "$manifest" "$bin")" || return 1
 
   native_path "$root/$pkg/$relative"
-}
-
-# Register the code-skeleton MCP referenced by rules/process/code-navigation.md, if its
-# bin made it onto PATH.
-register_core_mcp_claude() {
-  _register_core_mcp claude
-}
-
-register_core_mcp_codex() {
-  _register_core_mcp codex
-}
-
-register_core_mcp_cursor() {
-  _register_core_mcp cursor
-}
-
-register_core_mcp_opencode() {
-  _register_core_mcp opencode
-}
-
-_register_core_mcp() {
-  local agent="$1"
-
-  local spec
-  if ! spec="$(mcp_launch_spec "code-skeleton-mcp" "code-skeleton-mcp")"; then
-    echo "  ! code-skeleton-mcp not on PATH; skip $agent registration" >&2
-    return 0
-  fi
-
-  local launch_command launch_args
-  launch_command="$(printf '%s' "$spec" | jq -r '.command')"
-  launch_args="$(printf '%s' "$spec" | jq -c '.args')"
-  "register_mcp_$agent" "code-skeleton" "$launch_command" "$launch_args" "{}"
 }

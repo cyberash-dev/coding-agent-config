@@ -34,4 +34,4 @@ Rules are split by topic across files in `~/.claude/rules/code/` and `~/.claude/
 - @rules/process/technical-answers.md — answer scope, agreed baseline, level of detail, contract deltas
 
 ## Tooling
-- @rules/process/code-navigation.md — tool priority: LSP / code-skeleton / Grep / Read
+- @rules/process/code-navigation.md — tool priority: LSP / Grep / Read

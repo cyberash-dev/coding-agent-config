@@ -47,7 +47,7 @@ test_read_of_a_large_source_file_suggests_an_outline() {
   local output
   output="$(read_hook_output "$path")"
 
-  [[ "$(reminder_text "$output")" == *"mcp__code-skeleton__get_outline"* ]]
+  [[ "$(reminder_text "$output")" == *"documentSymbol"* ]]
 }
 
 test_read_of_a_short_source_file_stays_silent() {
