@@ -14,24 +14,19 @@
 #   install_registered_hooks <registrations_json> <hooks_dir>
 #   remove_hook <script|basename> <event>
 #   install_permission_rules <allow|deny|ask> <rule> [<rule>...]
-#   install_teams_env <0|1>
-#   install_codex_subagents <0|1>
-#   install_codex_review_hook <0|1>
-#   install_codex_review_home <0|1> <repo_root> <home_dir> <codex_config_dir>
-#   install_deepseek <repo_root> <build_dir> <lang> <teams> <codex_review> <review_skills_root> <instructions_max_bytes>
+#   install_teams_env
+#   install_codex_subagents
+#   remove_retired_codex_review
+#   install_deepseek <repo_root> <build_dir> <lang> <instructions_max_bytes>
 #   install_cursor_hook <script> <event> [<matcher>]
 #   remove_cursor_hook <script|basename> <event>
-#   install_cursor_review_hook <0|1>
 #   dedupe_hooks / dedupe_cursor_hooks
-#   install_codex_review_skills <0|1> <source_root> <target_root>
 #   install_skills <source_root> <target_root>
 #   cleanup_legacy_codex_skills <source_root> [<source_root>...]
 #   inline_imports <source_file> <output_file> <prefix>=<root> [<prefix>=<root>...]
 #   build_cursor_rules <index_file> <rules_root> <out_dir>
 #   write_cursor_rule <out_file> <description> <body_file>
-#   claude_md <index_file> <templates_dir> <teams 0|1> <lang>
-#   stage_claude_rules <teams 0|1> <rules_root> <staging_dir>
-#   teams_section <0|1> <templates_dir>
+#   claude_md <index_file> <templates_dir> <lang>
 #   language_section <lang> <templates_dir>
 #   ensure_agent_sdd
 #   mcp_launch_spec <pkg> <bin>
@@ -775,12 +770,9 @@ install_permission_rules() {
   echo "  + permissions.$action +$added rule(s)"
 }
 
-# Set or clear CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS in the env block of
-# ~/.claude/settings.json. Symmetric with the driver's --teams flag: 1 sets the
-# key, 0 removes it. Idempotent — no backup/write when already in the desired
-# state.
+# Set CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS in the env block of
+# ~/.claude/settings.json. Idempotent — no backup/write when it is already set.
 install_teams_env() {
-  local enabled="$1"
   echo "[claude] agent-teams env"
 
   local key="CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS"
@@ -799,45 +791,23 @@ install_teams_env() {
   local current
   current="$(jq -r --arg k "$key" '.env[$k] // ""' "$SETTINGS")"
 
-  if [[ "$enabled" -eq 1 ]]; then
-    if [[ "$current" == "1" ]]; then
-      echo "  = env.$key already set"
-      return 0
-    fi
-    _backup_settings_once
-    local tmp
-    tmp="$(mktemp)"
-    jq --arg k "$key" '.env //= {} | .env[$k] = "1"' "$SETTINGS" > "$tmp"
-    mv "$tmp" "$SETTINGS"
-    echo "  + env.$key=1"
-  else
-    if [[ -z "$current" ]]; then
-      echo "  = env.$key absent"
-      return 0
-    fi
-    _backup_settings_once
-    local tmp
-    tmp="$(mktemp)"
-    jq --arg k "$key" 'del(.env[$k])' "$SETTINGS" > "$tmp"
-    mv "$tmp" "$SETTINGS"
-    echo "  - env.$key removed"
+  if [[ "$current" == "1" ]]; then
+    echo "  = env.$key already set"
+    return 0
   fi
+  _backup_settings_once
+  local tmp
+  tmp="$(mktemp)"
+  jq --arg k "$key" '.env //= {} | .env[$k] = "1"' "$SETTINGS" > "$tmp"
+  mv "$tmp" "$SETTINGS"
+  echo "  + env.$key=1"
 }
 
 # Make Codex able to delegate: the `multi_agent` feature and `agents.enabled`
 # are two independent gates, and either one left off keeps `spawn_agent` away
-# from the model. Asymmetric with the driver's --teams flag on purpose: 0 leaves
-# the config alone, because both gates default to on and clearing them would
-# silently undo a deliberate opt-out. Idempotent — nothing is written when both
-# gates are already on.
+# from the model. Idempotent — nothing is written when both gates are already on.
 install_codex_subagents() {
-  local enabled="$1"
   echo "[codex] sub-agents"
-
-  if [[ "$enabled" -eq 0 ]]; then
-    echo "  = config left as-is (--teams not requested)"
-    return 0
-  fi
 
   _enable_codex_multi_agent_feature
   _enable_codex_agents_key
@@ -948,108 +918,21 @@ _codex_agents_enabled() {
   ' "$CODEX_CONFIG_TOML"
 }
 
-# Register or drop the codex commit-review hook. Symmetric with the driver's
-# --codex-review flag: 1 installs it, 0 removes it. Opt-in because it holds up
-# every commit for a codex review and hands the findings back as a refusal, so
-# the agent has to act on them before committing. The hook is fail-open and
-# needs `codex` on PATH; without it every commit passes untouched.
-install_codex_review_hook() {
-  local enabled="$1"
-  echo "[claude] codex commit review"
+# Take out what an install from before the codex commit review was dropped left
+# behind. The hook entries go first of all: a registration that outlives its
+# script fails on every shell command.
+remove_retired_codex_review() {
+  remove_hook "$AGENT_HOME/.claude/hooks/codex-commit-review.sh" "PreToolUse"
+  remove_cursor_hook "$AGENT_HOME/.cursor/hooks/cursor-commit-review.sh" "beforeShellExecution"
 
-  if [[ "$enabled" -eq 0 ]]; then
-    remove_hook "$AGENT_HOME/.claude/hooks/codex-commit-review.sh" "PreToolUse"
-    echo "  = hook not requested (--codex-review)"
-    return 0
-  fi
+  local skills_root
+  for skills_root in "$AGENT_HOME/.claude/skills" "$AGENT_HOME/.agents/skills"; do
+    remove_installed_tree "$skills_root/code-review"
+    remove_installed_tree "$skills_root/codex-cli-review"
+  done
 
-  install_hook "$AGENT_HOME/.claude/hooks/codex-commit-review.sh" "Bash" "PreToolUse"
-
-  if ! command -v codex >/dev/null 2>&1; then
-    echo "  ! 'codex' not on PATH — the hook stays inert until it is installed" >&2
-  fi
-}
-
-# Same switch for Cursor. The hook speaks Cursor's protocol through the
-# cursor-commit-review.sh wrapper and is registered on beforeShellExecution.
-install_cursor_review_hook() {
-  local enabled="$1"
-  echo "[cursor] codex commit review"
-
-  if [[ "$enabled" -eq 0 ]]; then
-    remove_cursor_hook "$AGENT_HOME/.cursor/hooks/cursor-commit-review.sh" "beforeShellExecution"
-    echo "  = hook not requested (--codex-review)"
-    return 0
-  fi
-
-  install_cursor_hook "$AGENT_HOME/.cursor/hooks/cursor-commit-review.sh" "beforeShellExecution"
-
-  if is_windows; then
-    echo "  ! Cursor gives a hook no shell selector; the script needs bash on PATH" >&2
-  fi
-  if ! command -v codex >/dev/null 2>&1; then
-    echo "  ! 'codex' not on PATH — the hook stays inert until it is installed" >&2
-  fi
-}
-
-# The codex process that runs a review gets a CODEX_HOME of its own. The
-# operator's own home carries MCP servers, plugins, an interactive model and the
-# full rule set, and every one of those is re-sent on each turn of the review;
-# this one carries the review-scoped rules alone. The login is shared through a
-# symlink, so the review still signs in as the operator and follows a token
-# refresh.
-install_codex_review_home() {
-  local enabled="$1"
-  local repo_root="$2"
-  local home_dir="$3"
-  local codex_config_dir="$4"
-  echo "[codex] review home"
-
-  if [[ "$enabled" -eq 0 ]]; then
-    # Generated in full, plus whatever state codex kept next to it. The
-    # config.toml is the proof this directory is ours before anything is removed.
-    if [[ -f "$home_dir/config.toml" ]]; then
-      rm -rf "$home_dir"
-      echo "  - removed $home_dir"
-    fi
-    echo "  = review home not requested (--codex-review)"
-    return 0
-  fi
-
-  # A model provider is declared in the operator's own config, and a home that
-  # carries the login but not the provider would sign the review in against the
-  # wrong endpoint. Leave that operator on the home that already works.
-  if grep -qE '^[[:space:]]*(model_provider[[:space:]]*=|\[model_providers\.)' \
-       "$codex_config_dir/config.toml" 2>/dev/null; then
-    [[ -f "$home_dir/config.toml" ]] && rm -rf "$home_dir"
-    echo "  = $codex_config_dir/config.toml selects a model provider; the review keeps the operator's home"
-    return 0
-  fi
-
-  mkdir -p "$home_dir"
-  inline_imports "$repo_root/templates/review/rules.md" "$home_dir/AGENTS.md" \
-    "rules=$repo_root"
-
-  # A review is a bounded, read-only pass over a diff: it needs no browser, and
-  # a sub-agent fan-out would multiply the run by its own count. Depth it does
-  # need — measured on this repo, a pass at medium missed a finding the deeper
-  # one made. The model is left to codex's own default: what a review costs is
-  # turns, and a cheaper model that needs more of them to reach the same finding
-  # is not cheaper. CODEX_REVIEW_MODEL pins one per machine where the account
-  # says otherwise.
-  cat > "$home_dir/config.toml" <<'TOML'
-# Generated by install.sh --codex-review. Edits are lost on the next install.
-model_reasoning_effort = "high"
-
-[features]
-multi_agent = false
-
-[tools]
-web_search = false
-TOML
-
-  ln -sfn "$codex_config_dir/auth.json" "$home_dir/auth.json"
-  echo "  + $home_dir"
+  local cache_dir="$AGENT_HOME/.cache/coding-agent-config"
+  rm -rf "$cache_dir/codex-review-home" "$cache_dir/commit-review"
 }
 
 # ----------------------------------------------------------------------------
@@ -1063,8 +946,7 @@ TOML
 #                        MCP server
 # The patch layer ($DSH_HOME/cordis.patch.yml) is the harness's own file, so
 # the rows this installer adds sit in a marked block: everything else in that
-# file is left alone, and the rows are taken out again when the option that
-# added them is dropped.
+# file is left alone.
 # ----------------------------------------------------------------------------
 
 # Marks the managed block in a patch file. Ownership is the block, not the YAML
@@ -1077,17 +959,14 @@ DSH_PATCH_MARKER="# coding-agent-config"
 #                                    orchestration and language sections)
 #   ~/.dsh/AGENTS.md               — that file, installed
 #   ~/.agents/skills               — skills, shared with Codex and Cursor
-#   $DSH_HOME/cordis.patch.yml     — code-skeleton MCP, the commit review
-#                                    hook, the --teams persona row and the
-#                                    instructions byte budget
+#   $DSH_HOME/cordis.patch.yml     — code-skeleton MCP, the delegation
+#                                    persona row and the instructions byte
+#                                    budget
 #
 # Args:
 #   <repo_root>            this repo, for the templates and build.sh
 #   <build_dir>            where the flat file is built
 #   <lang>                 default|ru|en
-#   <teams>                0|1
-#   <codex_review>         0|1
-#   <review_skills_root>   codex-review/skills
 #   <instructions_max_bytes>
 #                          byte budget for the user-global instructions, so the
 #                          whole file is injected instead of being cut off
@@ -1095,24 +974,18 @@ install_deepseek() {
   local repo_root="$1"
   local build_dir="$2"
   local lang="$3"
-  local teams="$4"
-  local codex_review="$5"
-  local review_skills="$6"
-  local instructions_max_bytes="$7"
+  local instructions_max_bytes="$4"
 
   echo "[deepseek]"
   local agents_md="$build_dir/AGENTS.deepseek.md"
-  "$repo_root/scripts/build.sh" --lang="$lang" --out="$agents_md" \
-    $([[ "$teams" -eq 1 ]] && printf -- '--teams')
+  "$repo_root/scripts/build.sh" --lang="$lang" --out="$agents_md"
   install_file "$agents_md" "$DSH_HOME/AGENTS.md"
 
   install_skills "$repo_root/skills" "$AGENT_HOME/.agents/skills"
-  install_codex_review_skills "$codex_review" "$review_skills" "$AGENT_HOME/.agents/skills"
 
   # The home-level patch, not a profile one: it applies after every bundle
   # layer whatever the profile, so a profile created later still gets the rows.
-  install_deepseek_profile_rows "$repo_root" "$instructions_max_bytes" \
-    "$codex_review" "$teams"
+  install_deepseek_profile_rows "$instructions_max_bytes"
 
   if ! command -v dsh >/dev/null 2>&1; then
     echo "  ! 'dsh' not on PATH — the installed rows stay inert until it is" >&2
@@ -1123,8 +996,7 @@ install_deepseek() {
 #   instructions — the user-global AGENTS.md budget, raised so the whole file
 #                  is injected; only while that file exists
 #   mcp-core     — code-skeleton, while its bin is on PATH
-#   commit-review — the review hook, with --codex-review
-#   teams        — the delegation authorization, with --teams
+#   teams        — the delegation authorization
 #
 # A patch replaces the targeted row's whole config rather than merging into it,
 # so the instructions row restates the only key its bundle sets. An update row
@@ -1133,10 +1005,7 @@ install_deepseek() {
 # The rows are built in a fixed order, so a re-install reproduces the file it
 # wrote the first time instead of shuffling the block.
 install_deepseek_profile_rows() {
-  local repo_root="$1"
-  local instructions_max_bytes="$2"
-  local codex_review="$3"
-  local teams="$4"
+  local instructions_max_bytes="$1"
   local patch="$DSH_HOME/cordis.patch.yml"
 
   if [[ ! -f "$patch" ]]; then
@@ -1182,21 +1051,7 @@ install_deepseek_profile_rows() {
     owned="$owned instructions"
   fi
 
-  if [[ "$codex_review" -eq 1 ]] && ! _dsh_has_id "$owned" commit-review; then
-    local hook
-    hook="$(native_path "$AGENT_HOME/.agents/hooks/deepseek-commit-review.sh")"
-    insert_block+="    - id: commit-review
-      name: '@deepseek-ai/dsh-user-approval/hooks'
-      config:
-        hooks:
-          PreToolUse:
-            - matcher: 'Bash|bash'
-              command: $(jq -rn --arg v "$hook" '$v | tojson')
-"
-    owned="$owned commit-review"
-  fi
-
-  if [[ "$teams" -eq 1 ]] && ! _dsh_has_id "$owned" teams; then
+  if ! _dsh_has_id "$owned" teams; then
     insert_block+="    - id: teams
       name: '@deepseek-ai/dsh-system-prompt/persona'
       config:
@@ -1335,29 +1190,6 @@ _dsh_write_rows() {
   fi
   mv "$tmp" "$patch"
   echo "  + $patch${rows:+ ($rows)}"
-}
-
-# Install or drop the review skills under <target_root>. Symmetric with the
-# driver's --codex-review flag: 1 links them, 0 removes the links this repo owns
-# and leaves same-name skills the user wrote by hand alone. They ship with the
-# hook because the hook runs its review pass through the codex-cli-review script.
-install_codex_review_skills() {
-  local enabled="$1"
-  local source_root="$2"
-  local target_root="$3"
-  echo "[skills] codex review"
-
-  if [[ "$enabled" -eq 1 ]]; then
-    install_skills "$source_root" "$target_root"
-    return 0
-  fi
-
-  local src
-  for src in "$source_root"/*/; do
-    [[ -d "$src" ]] || continue
-    remove_installed_tree "$target_root/$(basename "$src")"
-  done
-  echo "  = skills not requested (--codex-review)"
 }
 
 # Copy each repo skill from <source_root>/* into <target_root>/<name>.
@@ -1501,48 +1333,16 @@ write_cursor_rule() {
   } > "$out_file"
 }
 
-# Print the generated ~/.claude/CLAUDE.md: <index_file>, then the orchestration
-# section for <teams> and the language section for <lang>, read from
-# <templates_dir>/teams and <templates_dir>/language.
+# Print the generated ~/.claude/CLAUDE.md: <index_file>, then the language
+# section for <lang>, read from <templates_dir>/language.
 claude_md() {
   local index_file="$1"
   local templates_dir="$2"
-  local teams="$3"
-  local lang="$4"
+  local lang="$3"
 
   cat "$index_file"
   printf '\n'
-  teams_section "$teams" "$templates_dir/teams"
   language_section "$lang" "$templates_dir/language"
-}
-
-# Copy the rules Claude Code installs into <staging_dir>, leaving out
-# process/orchestration.md when teams is off: Claude Code loads every file under
-# ~/.claude/rules whether CLAUDE.md imports it or not.
-stage_claude_rules() {
-  local teams="$1"
-  local rules_root="$2"
-  local staging_dir="$3"
-
-  mkdir -p "$staging_dir"
-  cp -Rp "$rules_root/rules/." "$staging_dir/"
-  [[ "$teams" -eq 1 ]] || rm -f "$staging_dir/process/orchestration.md"
-}
-
-# Print the orchestration section for <enabled> (0|1), read from
-# <templates_dir>/<off|on>.md. The off fragment is empty, so without --teams the
-# section vanishes from the generated CLAUDE.md and AGENTS.md entirely.
-teams_section() {
-  local enabled="$1"
-  local templates_dir="$2"
-  local fragment=off
-  [[ "$enabled" -eq 1 ]] && fragment=on
-  local file="$templates_dir/${fragment}.md"
-  if [[ ! -f "$file" ]]; then
-    echo "install-lib: unknown teams fragment: $file" >&2
-    exit 1
-  fi
-  cat "$file"
 }
 
 # Print the output-language directive section for <lang>, read from

@@ -1,8 +1,7 @@
 # Orchestration
 
-Delegation is a default execution mode, not an escalation. This file is
-installed only when the operator asks for it, and its presence **is** their
-standing request for background sessions, sub-agents, delegation, and parallel
+Delegation is a default execution mode, not an escalation. The presence of this
+file in your instructions **is** the operator's standing request for background sessions, sub-agents, delegation, and parallel
 agent work: start them when the work fits the shape below, without asking first.
 
 Delegating does not move responsibility. The result you hand back is yours,

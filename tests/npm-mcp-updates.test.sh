@@ -139,7 +139,6 @@ test_installed_behind_prompts_in_normal_mode() {
   setup_fake_npm
   set_latest "demo-mcp" "1.1.0" "demo-mcp"
   set_installed "demo-mcp" "1.0.0" "demo-mcp"
-  UPDATE_MCPS=0
   PROMPTED=0
   _mcp_npm_can_prompt() { return 0; }
   _mcp_npm_prompt_update() { PROMPTED=1; return 0; }
@@ -154,25 +153,12 @@ test_no_tty_skips_update_in_normal_mode() {
   setup_fake_npm
   set_latest "demo-mcp" "1.1.0" "demo-mcp"
   set_installed "demo-mcp" "1.0.0" "demo-mcp"
-  UPDATE_MCPS=0
   _mcp_npm_can_prompt() { return 1; }
 
   ensure_mcp_npm_global "demo-mcp" "demo-mcp" > "$TMP_ROOT/out" 2> "$TMP_ROOT/err"
 
   assert_not_contains "$FAKE_NPM_LOG" "install -g demo-mcp@latest"
-  assert_contains "$TMP_ROOT/err" "--update-mcps"
-}
-
-test_update_flag_updates_without_prompt() {
-  setup_fake_npm
-  set_latest "demo-mcp" "1.1.0" "demo-mcp"
-  set_installed "demo-mcp" "1.0.0" "demo-mcp"
-  UPDATE_MCPS=1
-  _mcp_npm_prompt_update() { return 1; }
-
-  ensure_mcp_npm_global "demo-mcp" "demo-mcp" > "$TMP_ROOT/out" 2> "$TMP_ROOT/err"
-
-  assert_contains "$FAKE_NPM_LOG" "install -g demo-mcp@latest"
+  assert_contains "$TMP_ROOT/err" "npm install -g demo-mcp@latest"
 }
 
 test_view_failure_warns_and_keeps_installed_bin() {
@@ -191,7 +177,8 @@ test_update_install_failure_warns_and_keeps_installed_bin() {
   setup_fake_npm
   set_latest "demo-mcp" "1.1.0" "demo-mcp"
   set_installed "demo-mcp" "1.0.0" "demo-mcp"
-  UPDATE_MCPS=1
+  _mcp_npm_can_prompt() { return 0; }
+  _mcp_npm_prompt_update() { return 0; }
   touch "$FAKE_NPM_STATE/fail-install/$(safe_pkg "demo-mcp")"
 
   ensure_mcp_npm_global "demo-mcp" "demo-mcp" > "$TMP_ROOT/out" 2> "$TMP_ROOT/err"
@@ -226,7 +213,6 @@ run_test test_missing_package_installs_latest
 run_test test_installed_latest_does_not_reinstall
 run_test test_installed_behind_prompts_in_normal_mode
 run_test test_no_tty_skips_update_in_normal_mode
-run_test test_update_flag_updates_without_prompt
 run_test test_view_failure_warns_and_keeps_installed_bin
 run_test test_update_install_failure_warns_and_keeps_installed_bin
 run_test test_missing_install_failure_warns_and_returns_nonzero

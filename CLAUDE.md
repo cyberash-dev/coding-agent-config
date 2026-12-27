@@ -26,6 +26,9 @@ Rules are split by topic across files in `~/.claude/rules/code/` and `~/.claude/
 - @rules/code/coding-discipline.md — simplicity, size caps, surgical changes, self-documenting code
 - @rules/process/coding-discipline.md — think before coding, goal-driven execution
 
+## Orchestration
+- @rules/process/orchestration.md — delegation-first defaults, background sessions, when to spawn agents, guardrails
+
 ## Output
 - @rules/process/output-style.md — concise output, no filler, no emojis or em-dashes
 - @rules/process/technical-answers.md — answer scope, agreed baseline, level of detail, contract deltas

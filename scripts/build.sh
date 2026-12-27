@@ -2,7 +2,7 @@
 # Build a flat AGENTS.md for Codex and opencode by inlining @rules/{code,process}/*.md references from
 # CLAUDE.md.
 #
-# Usage: build.sh [--out=<file>] [--lang=ru|en] [--teams]
+# Usage: build.sh [--out=<file>] [--lang=ru|en]
 #
 # --out   Where to write the flat file. Defaults to build/AGENTS.md; the
 #         deepseek mode builds its own copy at build/AGENTS.deepseek.md, so the
@@ -11,11 +11,8 @@
 # --lang  Pin the reply language appended to the flat file. Defaults to the
 #         operator's own language when omitted.
 #
-# --teams Inline rules/process/orchestration.md, the standing authorization Codex and
-#         DSH need before they will spawn sub-agents on their own.
-#
 # Source of truth: <repo>/CLAUDE.md, <repo>/rules/{code,process}/*.md,
-#                  <repo>/templates/{language,teams}/*.md.
+#                  <repo>/templates/language/*.md.
 # Output:          <repo>/build/AGENTS.md (always overwritten).
 
 set -euo pipefail
@@ -26,7 +23,6 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$REPO_ROOT/scripts/lib/install-lib.sh"
 
 LANG_MODE=default
-TEAMS=0
 OUT="$REPO_ROOT/build/AGENTS.md"
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -40,7 +36,6 @@ while [[ $# -gt 0 ]]; do
       [[ -n "$OUT" ]] || { echo "build.sh: --out needs a path" >&2; exit 2; }
       shift
       ;;
-    --teams) TEAMS=1; shift ;;
     *) echo "build.sh: unexpected arg: $1" >&2; exit 2 ;;
   esac
 done
@@ -54,15 +49,7 @@ fi
 
 mkdir -p "$(dirname "$OUT")"
 
-SOURCE="$SRC"
-if [[ "$TEAMS" -eq 1 ]]; then
-  SOURCE="$(mktemp)"
-  { cat "$SRC"; printf '\n'; teams_section 1 "$REPO_ROOT/templates/teams"; } > "$SOURCE"
-fi
-
-inline_imports "$SOURCE" "$OUT" "rules=$REPO_ROOT"
+inline_imports "$SRC" "$OUT" "rules=$REPO_ROOT"
 { printf '\n'; language_section "$LANG_MODE" "$REPO_ROOT/templates/language"; } >> "$OUT"
-
-[[ "$SOURCE" == "$SRC" ]] || rm -f "$SOURCE"
 
 echo "build.sh: wrote $OUT"

@@ -46,12 +46,12 @@ test_claude_hook_is_registered_with_its_matcher() {
 test_claude_hook_registration_leaves_the_file_alone_when_already_registered() {
   sandbox
   install_hook "$TMP_ROOT/hooks/code-navigation-reminder.sh" "Grep|Read" "PreToolUse" >/dev/null
-  install_hook "$TMP_ROOT/hooks/codex-commit-review.sh" "Bash" "PreToolUse" >/dev/null
+  install_hook "$TMP_ROOT/hooks/commit-guard.sh" "Bash" "PreToolUse" >/dev/null
   local before
   before="$(cat "$SETTINGS")"
 
   install_hook "$TMP_ROOT/hooks/code-navigation-reminder.sh" "Grep|Read" "PreToolUse" >/dev/null
-  install_hook "$TMP_ROOT/hooks/codex-commit-review.sh" "Bash" "PreToolUse" >/dev/null
+  install_hook "$TMP_ROOT/hooks/commit-guard.sh" "Bash" "PreToolUse" >/dev/null
 
   [[ "$(cat "$SETTINGS")" == "$before" ]]
 }
@@ -78,20 +78,20 @@ test_claude_hook_is_removed_on_request() {
 test_cursor_hook_is_registered_with_the_schema_version() {
   sandbox
 
-  install_cursor_hook "$TMP_ROOT/hooks/cursor-commit-review.sh" "beforeShellExecution" >/dev/null
+  install_cursor_hook "$TMP_ROOT/hooks/cursor-commit-guard.sh" "beforeShellExecution" >/dev/null
 
   local written
   written="$(cat "$CURSOR_HOOKS")"
   [[ "$(printf '%s' "$written" | jq -r '.version')" == "1" ]] \
     && [[ "$(printf '%s' "$written" | jq -r '.hooks.beforeShellExecution[0].command')" \
-          == "$TMP_ROOT/hooks/cursor-commit-review.sh" ]]
+          == "$TMP_ROOT/hooks/cursor-commit-guard.sh" ]]
 }
 
 test_cursor_hook_registration_does_not_duplicate_itself() {
   sandbox
-  install_cursor_hook "$TMP_ROOT/hooks/cursor-commit-review.sh" "beforeShellExecution" >/dev/null
+  install_cursor_hook "$TMP_ROOT/hooks/cursor-commit-guard.sh" "beforeShellExecution" >/dev/null
 
-  install_cursor_hook "$TMP_ROOT/hooks/cursor-commit-review.sh" "beforeShellExecution" >/dev/null
+  install_cursor_hook "$TMP_ROOT/hooks/cursor-commit-guard.sh" "beforeShellExecution" >/dev/null
 
   [[ "$(jq '.hooks.beforeShellExecution | length' "$CURSOR_HOOKS")" == "1" ]]
 }
@@ -101,27 +101,27 @@ test_cursor_hook_registration_keeps_a_hook_the_user_added() {
   mkdir -p "$(dirname "$CURSOR_HOOKS")"
   printf '%s' '{"version":1,"hooks":{"beforeShellExecution":[{"command":"/opt/mine.sh"}]}}' > "$CURSOR_HOOKS"
 
-  install_cursor_hook "$TMP_ROOT/hooks/cursor-commit-review.sh" "beforeShellExecution" >/dev/null
+  install_cursor_hook "$TMP_ROOT/hooks/cursor-commit-guard.sh" "beforeShellExecution" >/dev/null
 
   assert_contains "$(cat "$CURSOR_HOOKS")" "/opt/mine.sh"
 }
 
 test_cursor_hook_is_removed_on_request() {
   sandbox
-  install_cursor_hook "$TMP_ROOT/hooks/cursor-commit-review.sh" "beforeShellExecution" >/dev/null
+  install_cursor_hook "$TMP_ROOT/hooks/cursor-commit-guard.sh" "beforeShellExecution" >/dev/null
 
-  remove_cursor_hook "cursor-commit-review.sh" "beforeShellExecution" >/dev/null
+  remove_cursor_hook "cursor-commit-guard.sh" "beforeShellExecution" >/dev/null
 
   [[ "$(jq '.hooks.beforeShellExecution | length' "$CURSOR_HOOKS")" == "0" ]]
 }
 
 test_cursor_hook_registration_leaves_the_file_alone_when_already_registered() {
   sandbox
-  install_cursor_hook "$TMP_ROOT/hooks/cursor-commit-review.sh" "beforeShellExecution" >/dev/null
+  install_cursor_hook "$TMP_ROOT/hooks/cursor-commit-guard.sh" "beforeShellExecution" >/dev/null
   local before
   before="$(cat "$CURSOR_HOOKS")"
 
-  install_cursor_hook "$TMP_ROOT/hooks/cursor-commit-review.sh" "beforeShellExecution" >/dev/null
+  install_cursor_hook "$TMP_ROOT/hooks/cursor-commit-guard.sh" "beforeShellExecution" >/dev/null
 
   [[ "$(cat "$CURSOR_HOOKS")" == "$before" ]]
 }
@@ -167,20 +167,20 @@ test_claude_hook_collapses_repeats_keeping_the_latest_registration() {
 test_claude_hook_removal_leaves_a_same_name_hook_the_user_owns() {
   sandbox
   mkdir -p "$(dirname "$SETTINGS")"
-  printf '%s' '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"/my/own/codex-commit-review.sh"}]}]}}' > "$SETTINGS"
+  printf '%s' '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"/my/own/commit-guard.sh"}]}]}}' > "$SETTINGS"
 
-  remove_hook "$TMP_ROOT/hooks/codex-commit-review.sh" "PreToolUse" >/dev/null
+  remove_hook "$TMP_ROOT/hooks/commit-guard.sh" "PreToolUse" >/dev/null
 
-  assert_contains "$(cat "$SETTINGS")" "/my/own/codex-commit-review.sh"
+  assert_contains "$(cat "$SETTINGS")" "/my/own/commit-guard.sh"
 }
 
 test_cursor_hook_moves_off_an_event_it_no_longer_belongs_to() {
   sandbox
   mkdir -p "$(dirname "$CURSOR_HOOKS")"
-  printf '%s' '{"version":1,"hooks":{"afterShellExecution":[{"command":"HOOKS/cursor-commit-review.sh"}]}}' \
+  printf '%s' '{"version":1,"hooks":{"afterShellExecution":[{"command":"HOOKS/cursor-commit-guard.sh"}]}}' \
     | sed "s|HOOKS|$TMP_ROOT/hooks|" > "$CURSOR_HOOKS"
 
-  install_cursor_hook "$TMP_ROOT/hooks/cursor-commit-review.sh" "beforeShellExecution" >/dev/null
+  install_cursor_hook "$TMP_ROOT/hooks/cursor-commit-guard.sh" "beforeShellExecution" >/dev/null
 
   [[ "$(jq '.hooks.afterShellExecution | length' "$CURSOR_HOOKS")" == "0" ]] \
     && [[ "$(jq '.hooks.beforeShellExecution | length' "$CURSOR_HOOKS")" == "1" ]]
@@ -191,7 +191,7 @@ test_cursor_hook_collapses_repeats_of_one_script_in_the_event() {
   mkdir -p "$(dirname "$CURSOR_HOOKS")"
   printf '%s' '{"version":1,"hooks":{"beforeShellExecution":[{"command":"/other/guard.sh"},{"command":"/other/guard.sh","matcher":"git"}]}}' > "$CURSOR_HOOKS"
 
-  install_cursor_hook "$TMP_ROOT/hooks/cursor-commit-review.sh" "beforeShellExecution" >/dev/null
+  install_cursor_hook "$TMP_ROOT/hooks/cursor-commit-guard.sh" "beforeShellExecution" >/dev/null
 
   [[ "$(jq '[.hooks.beforeShellExecution[].command | select(. == "/other/guard.sh")] | length' "$CURSOR_HOOKS")" == "1" ]]
 }
@@ -199,13 +199,13 @@ test_cursor_hook_collapses_repeats_of_one_script_in_the_event() {
 test_cursor_hook_keeps_a_same_name_hook_the_user_owns() {
   sandbox
   mkdir -p "$(dirname "$CURSOR_HOOKS")"
-  printf '%s' '{"version":1,"hooks":{"beforeShellExecution":[{"command":"/my/own/cursor-commit-review.sh"}]}}' > "$CURSOR_HOOKS"
+  printf '%s' '{"version":1,"hooks":{"beforeShellExecution":[{"command":"/my/own/cursor-commit-guard.sh"}]}}' > "$CURSOR_HOOKS"
 
   local output
-  output="$(install_cursor_hook "$TMP_ROOT/hooks/cursor-commit-review.sh" "beforeShellExecution" 2>&1)"
+  output="$(install_cursor_hook "$TMP_ROOT/hooks/cursor-commit-guard.sh" "beforeShellExecution" 2>&1)"
 
-  assert_contains "$(cat "$CURSOR_HOOKS")" "/my/own/cursor-commit-review.sh" \
-    && assert_contains "$output" "also registers cursor-commit-review.sh"
+  assert_contains "$(cat "$CURSOR_HOOKS")" "/my/own/cursor-commit-guard.sh" \
+    && assert_contains "$output" "also registers cursor-commit-guard.sh"
 }
 
 test_dedupe_hooks_collapses_repeats_left_by_another_tool() {

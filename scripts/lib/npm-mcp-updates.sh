@@ -2,8 +2,6 @@
 # then offer an update whenever a newer version is published. Sourced by
 # scripts/lib/install-lib.sh, so every driver script that loads install-lib
 # gets `ensure_mcp_npm_global` as well.
-#
-# UPDATE_MCPS=1 (the `--update-mcps` flag) updates without prompting.
 
 _mcp_npm_global_version() {
   local pkg="$1"
@@ -107,9 +105,7 @@ ensure_mcp_npm_global() {
   fi
 
   local should_update=0
-  if [[ "${UPDATE_MCPS:-0}" -eq 1 ]]; then
-    should_update=1
-  elif _mcp_npm_can_prompt; then
+  if _mcp_npm_can_prompt; then
     if _mcp_npm_prompt_update "$pkg" "$installed_version" "$latest_version"; then
       should_update=1
     else
@@ -117,7 +113,7 @@ ensure_mcp_npm_global() {
     fi
   else
     echo "  ! $pkg update available ($installed_version -> $latest_version); skipped without TTY" >&2
-    echo "    rerun with --update-mcps to update npm-backed MCP packages" >&2
+    echo "    run npm install -g ${pkg}@latest to update it" >&2
   fi
 
   if [[ "$should_update" -eq 1 ]]; then

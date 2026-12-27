@@ -45,7 +45,7 @@ assert_lacks() {
 
 test_deepseek_patch_is_created_when_missing() {
   sandbox
-  PATH="$TMP_ROOT/bin:$PATH" install_deepseek_profile_rows "$ROOT" 196608 0 0 >/dev/null
+  PATH="$TMP_ROOT/bin:$PATH" install_deepseek_profile_rows 196608 >/dev/null
 
   [[ -f "$DSH_HOME/cordis.patch.yml" ]] \
     && assert_contains "$(cat "$DSH_HOME/cordis.patch.yml")" "# managed rows start: # coding-agent-config"
@@ -53,7 +53,7 @@ test_deepseek_patch_is_created_when_missing() {
 
 test_deepseek_mcp_row_mounts_the_client() {
   sandbox
-  PATH="$TMP_ROOT/bin:$PATH" install_deepseek_profile_rows "$ROOT" 196608 0 0 >/dev/null
+  PATH="$TMP_ROOT/bin:$PATH" install_deepseek_profile_rows 196608 >/dev/null
   local written
   written="$(cat "$DSH_HOME/cordis.patch.yml")"
 
@@ -66,7 +66,7 @@ test_deepseek_mcp_row_mounts_the_client() {
 test_deepseek_mcp_row_is_skipped_without_the_bin() {
   sandbox
   local written
-  written="$(PATH="/usr/bin:/bin" install_deepseek_profile_rows "$ROOT" 196608 0 0 2>/dev/null || true)"
+  written="$(PATH="/usr/bin:/bin" install_deepseek_profile_rows 196608 2>/dev/null || true)"
   written="$(cat "$DSH_HOME/cordis.patch.yml" 2>/dev/null || true)"
 
   assert_lacks "$written" "mcp-code-skeleton"
@@ -74,7 +74,7 @@ test_deepseek_mcp_row_is_skipped_without_the_bin() {
 
 test_deepseek_instructions_budget_covers_the_file() {
   sandbox
-  install_deepseek_profile_rows "$ROOT" 196608 0 0 >/dev/null 2>&1 || true
+  install_deepseek_profile_rows 196608 >/dev/null 2>&1 || true
   local written
   written="$(cat "$DSH_HOME/cordis.patch.yml")"
 
@@ -82,44 +82,40 @@ test_deepseek_instructions_budget_covers_the_file() {
     && assert_contains "$written" "maxBytes: 196608"
 }
 
-test_deepseek_review_hook_row_is_opt_in() {
+test_deepseek_teams_row_mounts_the_persona() {
   sandbox
-  PATH="$TMP_ROOT/bin:$PATH" install_deepseek_profile_rows "$ROOT" 196608 0 0 >/dev/null
-  local without
-  without="$(cat "$DSH_HOME/cordis.patch.yml")"
+  PATH="$TMP_ROOT/bin:$PATH" install_deepseek_profile_rows 196608 >/dev/null
+  local written
+  written="$(cat "$DSH_HOME/cordis.patch.yml")"
 
-  PATH="$TMP_ROOT/bin:$PATH" install_deepseek_profile_rows "$ROOT" 196608 1 0 >/dev/null
-  local with_hook
-  with_hook="$(cat "$DSH_HOME/cordis.patch.yml")"
-
-  assert_lacks "$without" "id: commit-review" \
-    && assert_contains "$with_hook" "id: commit-review" \
-    && assert_contains "$with_hook" "name: '@deepseek-ai/dsh-user-approval/hooks'" \
-    && assert_contains "$with_hook" "command: \"$AGENT_HOME/.agents/hooks/deepseek-commit-review.sh\""
+  assert_contains "$written" "id: teams" \
+    && assert_contains "$written" "name: '@deepseek-ai/dsh-system-prompt/persona'"
 }
 
-test_deepseek_teams_row_is_opt_in_and_removed_again() {
+test_deepseek_reinstall_drops_the_retired_review_row() {
   sandbox
-  PATH="$TMP_ROOT/bin:$PATH" install_deepseek_profile_rows "$ROOT" 196608 0 1 >/dev/null
-  local with_teams
-  with_teams="$(cat "$DSH_HOME/cordis.patch.yml")"
+  cat > "$DSH_HOME/cordis.patch.yml" <<'YAML'
 
-  PATH="$TMP_ROOT/bin:$PATH" install_deepseek_profile_rows "$ROOT" 196608 0 0 >/dev/null
-  local without
-  without="$(cat "$DSH_HOME/cordis.patch.yml")"
+# This block is written by scripts/install.sh of coding-agent-config.
+# managed rows start: # coding-agent-config
+- insert:
+    - id: commit-review
+      name: '@deepseek-ai/dsh-user-approval/hooks'
+# managed rows end: # coding-agent-config
+YAML
 
-  assert_contains "$with_teams" "id: teams" \
-    && assert_contains "$with_teams" "name: '@deepseek-ai/dsh-system-prompt/persona'" \
-    && assert_lacks "$without" "id: teams"
+  PATH="$TMP_ROOT/bin:$PATH" install_deepseek_profile_rows 196608 >/dev/null
+
+  assert_lacks "$(cat "$DSH_HOME/cordis.patch.yml")" "commit-review"
 }
 
 test_deepseek_rows_reproduce_the_same_file_on_reinstall() {
   sandbox
-  PATH="$TMP_ROOT/bin:$PATH" install_deepseek_profile_rows "$ROOT" 196608 1 1 >/dev/null
+  PATH="$TMP_ROOT/bin:$PATH" install_deepseek_profile_rows 196608 >/dev/null
   local first
   first="$(cat "$DSH_HOME/cordis.patch.yml")"
 
-  PATH="$TMP_ROOT/bin:$PATH" install_deepseek_profile_rows "$ROOT" 196608 1 1 >/dev/null
+  PATH="$TMP_ROOT/bin:$PATH" install_deepseek_profile_rows 196608 >/dev/null
 
   [[ "$(cat "$DSH_HOME/cordis.patch.yml")" == "$first" ]]
 }
@@ -135,7 +131,7 @@ test_deepseek_rows_leave_the_users_own_entries_alone() {
     defaultPreset: read-only
 YAML
 
-  PATH="$TMP_ROOT/bin:$PATH" install_deepseek_profile_rows "$ROOT" 196608 1 1 >/dev/null
+  PATH="$TMP_ROOT/bin:$PATH" install_deepseek_profile_rows 196608 >/dev/null
   local written
   written="$(cat "$patch")"
 
@@ -152,8 +148,8 @@ YAML
 
 test_deepseek_rows_keep_one_blank_line_between_blocks() {
   sandbox
-  PATH="$TMP_ROOT/bin:$PATH" install_deepseek_profile_rows "$ROOT" 196608 1 1 >/dev/null
-  PATH="$TMP_ROOT/bin:$PATH" install_deepseek_profile_rows "$ROOT" 196608 1 1 >/dev/null
+  PATH="$TMP_ROOT/bin:$PATH" install_deepseek_profile_rows 196608 >/dev/null
+  PATH="$TMP_ROOT/bin:$PATH" install_deepseek_profile_rows 196608 >/dev/null
   local written
   written="$(cat "$DSH_HOME/cordis.patch.yml")"
 
@@ -186,8 +182,8 @@ run_test test_deepseek_patch_is_created_when_missing
 run_test test_deepseek_mcp_row_mounts_the_client
 run_test test_deepseek_mcp_row_is_skipped_without_the_bin
 run_test test_deepseek_instructions_budget_covers_the_file
-run_test test_deepseek_review_hook_row_is_opt_in
-run_test test_deepseek_teams_row_is_opt_in_and_removed_again
+run_test test_deepseek_teams_row_mounts_the_persona
+run_test test_deepseek_reinstall_drops_the_retired_review_row
 run_test test_deepseek_rows_reproduce_the_same_file_on_reinstall
 run_test test_deepseek_rows_leave_the_users_own_entries_alone
 run_test test_deepseek_rows_keep_one_blank_line_between_blocks

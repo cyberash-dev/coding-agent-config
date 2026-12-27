@@ -127,13 +127,11 @@ test_cursor_rule_without_a_description_omits_the_field() {
     && assert_contains "$written" "alwaysApply: true"
 }
 
-test_build_cursor_script_adds_orchestration_only_with_teams() {
+test_build_cursor_script_publishes_the_orchestration_rule() {
   sandbox
 
   bash "$ROOT/scripts/build-cursor.sh" >/dev/null
-  [[ ! -e "$ROOT/build/cursor/rules/process-orchestration.mdc" ]] || return 1
 
-  bash "$ROOT/scripts/build-cursor.sh" --teams >/dev/null
   [[ -f "$ROOT/build/cursor/rules/process-orchestration.mdc" ]]
 }
 
@@ -198,7 +196,7 @@ run_test test_cursor_rule_quotes_a_description_holding_a_colon
 run_test test_cursor_rules_skip_an_import_outside_the_rules_prefix
 run_test test_cursor_rules_fail_on_an_index_entry_without_a_rule_file
 run_test test_cursor_rule_without_a_description_omits_the_field
-run_test test_build_cursor_script_adds_orchestration_only_with_teams
+run_test test_build_cursor_script_publishes_the_orchestration_rule
 run_test test_build_cursor_script_writes_the_language_rule
 run_test test_build_cursor_script_rejects_an_unknown_language
 run_test test_cursor_mcp_registration_keeps_the_servers_already_there
