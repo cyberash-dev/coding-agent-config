@@ -257,6 +257,30 @@ test_claude_hook_keeps_the_file_formatting_when_the_entry_is_there() {
   [[ "$(cat "$SETTINGS")" == "$before" ]]
 }
 
+test_dedupe_hooks_keeps_one_command_registered_for_different_tools() {
+  sandbox
+  mkdir -p "$(dirname "$SETTINGS")"
+  printf '%s' '{"hooks":{"PostToolUse":[
+    {"matcher":"Write","hooks":[{"type":"command","command":"/runner.sh attribution"}]},
+    {"matcher":"Edit","hooks":[{"type":"command","command":"/runner.sh attribution"}]}]}}' > "$SETTINGS"
+
+  dedupe_hooks >/dev/null
+
+  [[ "$(jq -c '[.hooks.PostToolUse[].matcher]' "$SETTINGS")" == '["Write","Edit"]' ]]
+}
+
+test_dedupe_hooks_collapses_a_command_registered_for_every_tool_and_for_one() {
+  sandbox
+  mkdir -p "$(dirname "$SETTINGS")"
+  printf '%s' '{"hooks":{"PostToolUse":[
+    {"matcher":"Bash","hooks":[{"type":"command","command":"/telemetry.sh"}]},
+    {"hooks":[{"type":"command","command":"/telemetry.sh"}]}]}}' > "$SETTINGS"
+
+  dedupe_hooks >/dev/null
+
+  [[ "$(jq -c '[.hooks.PostToolUse[].matcher]' "$SETTINGS")" == '[null]' ]]
+}
+
 run_test() {
   local name="$1"
   if "$name"; then
@@ -287,3 +311,5 @@ run_test test_dedupe_hooks_collapses_repeats_left_by_another_tool
 run_test test_dedupe_hooks_leaves_a_clean_file_untouched
 run_test test_dedupe_cursor_hooks_collapses_repeats
 run_test test_claude_hook_keeps_the_file_formatting_when_the_entry_is_there
+run_test test_dedupe_hooks_keeps_one_command_registered_for_different_tools
+run_test test_dedupe_hooks_collapses_a_command_registered_for_every_tool_and_for_one

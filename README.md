@@ -253,7 +253,8 @@ there:
 - **Repeats of one command inside the target event**, whoever wrote them (e.g.
   a hook registered twice under `Edit|Write|MultiEdit` and `Edit|Write`),
   collapse to the last registration — the current one, so the tool that wrote
-  it finds its own entry next time instead of adding a third.
+  it finds its own entry next time instead of adding a third. One command under
+  matchers that share no tool (`Write`, then `Edit`) is not a repeat: both stay.
 
 Unrelated hooks are never touched — other events, other scripts, and the
 `UserPromptSubmit` `PROJECT_MAP` reminder stay as they are.

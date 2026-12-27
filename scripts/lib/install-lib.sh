@@ -406,14 +406,26 @@ _HOOK_JQ_HELPERS='
 # registration. It is the current one — a tool that re-registers its hook under
 # a new matcher finds its own entry next time and stops adding a second.
 _HOOK_JQ_DEDUPE='
+  # A handler registered once per tool (Write, then Edit) is one command under
+  # matchers that share no tool: both entries stay. An absent matcher covers
+  # every tool.
+  def tools: if (. // "") == "" or . == "*" then null else split("|") end;
+  def share_a_tool($other):
+    tools as $mine | ($other | tools) as $theirs
+    | $mine == null or $theirs == null
+      or (($mine - ($mine - $theirs)) | length > 0);
   def dedupe_event:
     . as $entries
-    | ( reduce range(0; $entries | length) as $i ({};
-          reduce (($entries[$i].hooks // [])[] | .command // "") as $command (.;
-            .[$command] = $i) ) ) as $last
     | [ range(0; $entries | length) as $i
         | $entries[$i]
-        | .hooks = [ (.hooks // [])[] | select($last[.command // ""] == $i) ]
+        | .matcher as $matcher
+        | .hooks = [ (.hooks // [])[]
+            | (.command // "") as $command
+            | select(any(range($i + 1; $entries | length);
+                . as $j
+                | ($matcher | share_a_tool($entries[$j].matcher))
+                  and any(($entries[$j].hooks // [])[]; (.command // "") == $command))
+                | not) ]
         | select((.hooks | length) > 0) ];
 '
 
