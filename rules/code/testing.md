@@ -25,6 +25,12 @@
   on every harmless change
 - Test the core behavior, not just the easy side effects around it (a log line,
   a call count, a row existing)
+- Logic reachable through a handler (HTTP, CLI, message consumer) also has a test
+  through that handler: a unit test of the use case doesn't check the response
+  schema, the authorization, or the error codes
+- A feature flag has tests for both states, preferably one parametrized test:
+  without the off case the old behavior breaks unnoticed, without the on case the
+  new one is unchecked
 - Coverage points at untested code; it is never the goal. Don't write tests to
   hit lines
 

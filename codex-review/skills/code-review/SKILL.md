@@ -28,7 +28,7 @@ Use the scope provided by the user, review surface, or adapter. If no scope is a
 4. Resolve conflicts according to instruction priority. Among compatible rules at the same priority, apply the most specific rule covering the changed file.
 5. Keep the rule set scoped to the reviewed code. Do not invent, weaken, or silently omit requirements.
 
-Treat applicable rules as review criteria. Report only violations supported by the review target. Treat process requirements that cannot be verified from available evidence as residual risk, not findings.
+Treat applicable rules as review criteria. Report only violations supported by the review target. Treat process requirements that cannot be verified from available evidence as residual risk, not findings. A change that adds an authorization mechanism, sends data to an external party, spans several services, or introduces a new entity usually needs a security or architecture review: when nothing in evidence shows it happened, name that as residual risk.
 
 ## Workflow
 

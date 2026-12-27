@@ -10,6 +10,9 @@
   whitelist external-provider fields at the boundary before exposing them
   outward — never proxy a raw provider field through without proof it is safe
   to expose
+- Validate a string from outside (user input, provider response, query
+  parameter) before putting it into a file path, URL, SQL, or shell command:
+  whitelist the format, and use query parameters instead of concatenation
 - Distinguish:
   - **Expected** failures (invalid input, not found, conflict) → typed error,
     handled by caller
@@ -26,6 +29,12 @@
   - `WARNING` — recoverable anomaly
   - `ERROR` — failed operation that needs attention
 - Use **structured context** (key-value), not prose: `log.info("payment.processed", user_id=..., amount=...)`
+- A failed external operation leaves an event with context: which service was
+  called, the entity identifiers, the response code or the error. Without it the
+  failure can't be found in the logs
+- An event key is specific: it names the operation and the outcome
+  (`ORDER_CREATE_FAILED`), not a generic `ERROR` or `FAILED`. A field already
+  in the log context isn't repeated in the event itself
 - Never log secrets, tokens, full PII, raw request bodies that may contain them
 - Don't log-and-rethrow — pick one. Logging at every layer creates noise
 - Don't emit logs that carry no varying information — a "parametrized" log that

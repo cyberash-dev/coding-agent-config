@@ -18,5 +18,7 @@
 ## Safety
 - Don't amend published commits (already pushed/shared)
 - Don't `push --force` to shared branches without explicit user request
+- Don't `reset --hard`, `clean -f`, or force-delete a branch without explicit
+  user request: uncommitted work is lost for good
 - Don't skip hooks (`--no-verify`) unless the user explicitly asks; fix the
   underlying issue instead

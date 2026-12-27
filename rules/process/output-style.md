@@ -28,3 +28,9 @@ How responses read for the user. Distinct from code style (see
   format, not a restated ticket id.
 - PR description: state the *why* concisely and self-contained — a reviewer
   should grasp the change without reading the whole ticket.
+- The PR description carries the logic of the change: what works differently now
+  and why. If the PR has migrations, it says what they change in the data and in
+  which order to roll them out.
+- The ticket, the PR description, and the diff agree. The description doesn't
+  promise what the diff lacks, and the diff doesn't do what the ticket and the
+  description leave out. Fix a mismatch before sending the PR for review.

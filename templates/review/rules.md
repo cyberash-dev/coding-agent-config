@@ -17,10 +17,14 @@ would only re-send tokens on every turn.
 - @rules/code/tdd.md
 - @rules/code/testing.md
 - @rules/code/errors.md
+- @rules/code/compatibility.md
+- @rules/code/reliability.md
+- @rules/code/database.md
 - @rules/code/review.md
 
 ## Discipline
 - @rules/code/coding-discipline.md
+- @rules/code/pull-requests.md
 
 The rules above are already loaded. Do not go looking for them again in the
 tree under review.
