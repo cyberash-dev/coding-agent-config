@@ -1,0 +1,5 @@
+{
+  "PreToolUse": [
+    {"matcher": "Grep|Read", "script": "code-navigation-reminder.sh"}
+  ]
+}

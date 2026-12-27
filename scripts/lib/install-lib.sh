@@ -11,6 +11,7 @@
 #   remove_installed_tree <target_dir>
 #   write_generated <target> <content>
 #   install_hook <script> <matcher> <event>
+#   install_registered_hooks <registrations_json> <hooks_dir>
 #   remove_hook <script|basename> <event>
 #   install_permission_rules <allow|deny|ask> <rule> [<rule>...]
 #   install_teams_env <0|1>
@@ -34,7 +35,9 @@
 #   language_section <lang> <templates_dir>
 #   ensure_agent_sdd
 #   mcp_launch_spec <pkg> <bin>
-#   register_core_mcp_claude / register_core_mcp_codex / register_core_mcp_cursor
+#   register_core_mcp_claude / register_core_mcp_codex / register_core_mcp_cursor /
+#   register_core_mcp_opencode
+#   install_harness_hooks / opencode_plugin_stub / register_mcp_opencode (lib/opencode.sh)
 #
 # `ensure_mcp_npm_global <pkg> <bin>` comes from lib/npm-mcp-updates.sh and
 # `os_kind` / `is_windows` / `agent_home` / `native_path` from lib/platform.sh,
@@ -83,6 +86,9 @@ if [[ -z "${AGENT_CONFIG_LIB_LOADED:-}" ]]; then
 
   # The harness resolves its home the same way: $DSH_HOME wins over ~/.dsh.
   DSH_HOME="${DSH_HOME:-$AGENT_HOME/.dsh}"
+
+  # shellcheck source=opencode.sh
+  source "$_AGENT_CONFIG_LIB_DIR/opencode.sh"
 fi
 
 # Back up $SETTINGS once per install run (first mutation only).
@@ -527,6 +533,20 @@ install_hook() {
   else
     echo "  = hook $event${matcher:+ ($matcher)} -> $command_path (registered)"
   fi
+}
+
+# Register in $SETTINGS every hook of <registrations> (hooks/registrations.json:
+# event -> [{matcher, script}]), the scripts taken from <hooks_dir>. The same file
+# drives the opencode hook plugin, so both harnesses run one set of hooks.
+install_registered_hooks() {
+  local registrations="$1"
+  local hooks_dir="$2"
+  # A unit separator, not a tab: read collapses adjacent whitespace separators
+  # and would shift the script into the empty matcher of a Stop hook.
+  local event matcher script
+  while IFS=$'\x1f' read -r event matcher script; do
+    install_hook "$hooks_dir/$script" "$matcher" "$event"
+  done < <(jq -r 'to_entries[] | .key as $event | .value[] | [$event, .matcher, .script] | join("\u001f")' "$registrations")
 }
 
 # Drop hook entries for <script> from <event>. Pass the installed path to keep a
@@ -1959,6 +1979,10 @@ register_core_mcp_codex() {
 
 register_core_mcp_cursor() {
   _register_core_mcp cursor
+}
+
+register_core_mcp_opencode() {
+  _register_core_mcp opencode
 }
 
 _register_core_mcp() {

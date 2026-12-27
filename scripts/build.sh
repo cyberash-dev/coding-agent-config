@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build a flat AGENTS.md for Codex by inlining @rules/{code,process}/*.md references from
+# Build a flat AGENTS.md for Codex and opencode by inlining @rules/{code,process}/*.md references from
 # CLAUDE.md.
 #
 # Usage: build.sh [--out=<file>] [--lang=ru|en] [--teams]

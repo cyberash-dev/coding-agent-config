@@ -1,7 +1,7 @@
 # coding-agent-config
 
-Portable coding-agent setup for Claude Code, Codex CLI / IDE, Cursor and
-DeepSeek Harness on macOS, Linux, and Windows.
+Portable coding-agent setup for Claude Code, Codex CLI / IDE, Cursor,
+DeepSeek Harness and opencode on macOS, Linux, and Windows.
 
 Single source of truth for universal coding rules and hooks. One script copies
 them into the per-user config locations of each agent and registers hooks in
@@ -23,6 +23,8 @@ git submodule and reuse `scripts/lib/install-lib.sh` (see
 │   ├── code/           # rules checkable from a diff: the writing agent and the reviewer
 │   └── process/        # how the agent works: the writing agent only
 ├── hooks/              # hooks installed unconditionally
+│   └── registrations.json #   event, matcher and script of each, for Claude Code and opencode
+├── harnesses/          # plugin that runs the hooks in opencode
 ├── skills/             # SKILL.md bundles, copied per-skill into every agent
 ├── codex-review/       # opt-in review bundle, installed only with --codex-review
 │   └── skills/         #   code-review (policy) + codex-cli-review (CLI transport)
@@ -38,9 +40,10 @@ git submodule and reuse `scripts/lib/install-lib.sh` (see
 └── scripts/
     ├── build.sh        # rebuild build/AGENTS.md
     ├── build-cursor.sh # rebuild build/cursor/rules/*.mdc
-    ├── install.sh      # copy into Claude/Codex/Cursor/DeepSeek config locations
+    ├── install.sh      # copy into Claude/Codex/Cursor/DeepSeek/opencode config locations
     └── lib/
         ├── install-lib.sh      # reusable shell helpers (public extension surface)
+        ├── opencode.sh         # opencode target (sourced by install-lib)
         ├── platform.sh         # OS detection and path translation (sourced by install-lib)
         └── npm-mcp-updates.sh  # npm-backed MCP install/update (sourced by install-lib)
 ```
@@ -53,8 +56,9 @@ git submodule and reuse `scripts/lib/install-lib.sh` (see
   npm package, the Spec-Driven Development tool. Touched only with `--sdd`:
   install.sh installs it globally (`npm install -g agent-sdd`), then runs
   `sdd install <mode>` so agent-sdd installs its own rules, skill, and hooks.
-- **`hooks/`** — hook scripts. `code-navigation-reminder.sh` is registered
-  unconditionally; `codex-commit-review.sh` (Claude Code) and its Cursor and
+- **`hooks/`** — hook scripts. The ones in `registrations.json` are registered
+  unconditionally in Claude Code and run by the opencode plugin from
+  `harnesses/`; `codex-commit-review.sh` (Claude Code) and its Cursor and
   DeepSeek entry points (`cursor-commit-review.sh`,
   `deepseek-commit-review.sh`) only with `--codex-review`.
 - **`skills/`** — SKILL.md bundles (open standard, supported by Claude Code,
@@ -168,11 +172,12 @@ Windows-side installation, and vice versa. Pick one and install there.
 ```bash
 git clone <this-repo> ~/Projects/coding-agent-config
 cd ~/Projects/coding-agent-config
-./scripts/install.sh all                # universal rules + hooks, all four agents
+./scripts/install.sh all                # universal rules + hooks, all five agents
 ./scripts/install.sh all --sdd          # + Spec-Driven Development via agent-sdd
 ./scripts/install.sh all --lang=en      # pin replies to English (or ru)
 ./scripts/install.sh cursor             # Cursor only
 ./scripts/install.sh deepseek           # DeepSeek Harness only
+./scripts/install.sh opencode           # opencode only
 ```
 
 ### Flags
@@ -182,8 +187,8 @@ cd ~/Projects/coding-agent-config
 | *(none)* | universal rules + `hooks/`. Agent uses built-in git knowledge. |
 | `--lang=ru\|en` | pin the agent's reply language. Omitted, the agent replies in the operator's own language; set, it always replies in Russian or English. |
 | `--sdd` | install the `agent-sdd` npm package globally, then run `sdd install <mode>`. agent-sdd installs its own rules, skill, and hooks. |
-| `--teams` | delegation-first setup: adds `rules/orchestration.md` to the generated `CLAUDE.md` / `AGENTS.md` and to the Cursor rule set, sets `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` in the `env` block of `~/.claude/settings.json` (omitted, the key is removed), turns both Codex gates on in `~/.codex/config.toml` — `features.multi_agent` and `agents.enabled` (omitted, the config is left as-is) — and adds a delegation persona row to the DeepSeek home patch (omitted, the row is removed). Cursor has no runtime gate to flip, so there it is the rule alone. See [Orchestration](#orchestration). |
-| `--codex-review` | install the `codex-review/` skills on every surface, write the trimmed `CODEX_HOME` the review runs in, and register the commit-review hook for Claude Code (`PreToolUse`), Cursor (`beforeShellExecution`) and DeepSeek Harness (`PreToolUse`, from the home patch); Codex has no hook configuration to put it in. Omitted, all of it is removed. See [Review cost](#review-cost). |
+| `--teams` | delegation-first setup: adds `rules/process/orchestration.md` to the generated `CLAUDE.md` / `AGENTS.md` and to the Cursor rule set, sets `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` in the `env` block of `~/.claude/settings.json` (omitted, the key is removed), turns both Codex gates on in `~/.codex/config.toml` — `features.multi_agent` and `agents.enabled` (omitted, the config is left as-is) — and adds a delegation persona row to the DeepSeek home patch (omitted, the row is removed). Cursor has no runtime gate to flip, so there it is the rule alone. See [Orchestration](#orchestration). |
+| `--codex-review` | install the `codex-review/` skills on every surface, write the trimmed `CODEX_HOME` the review runs in, and register the commit-review hook for Claude Code (`PreToolUse`), Cursor (`beforeShellExecution`) and DeepSeek Harness (`PreToolUse`, from the home patch); Codex has no hook configuration to put it in, and the opencode plugin does not run it. Omitted, all of it is removed. See [Review cost](#review-cost). |
 | `--update-mcps` | update npm-backed MCP packages to `latest` without asking per package. |
 
 ### Targets
@@ -210,6 +215,11 @@ Windows.
 | DeepSeek Harness | `$AGENT_HOME/.agents/skills/<name>` (copied per skill) | `skills/<name>/`, plus `codex-review/skills/<name>/` with `--codex-review` |
 | DeepSeek Harness | `$AGENT_HOME/.agents/hooks` (copied) | `hooks/` (the review hook is pointed at from the patch) |
 | DeepSeek Harness | `${DSH_HOME:-$AGENT_HOME/.dsh}/cordis.patch.yml` (mutated) | `dsh-mcp-client` row for `code-skeleton`, `agent-instructions` budget, review hook and teams persona rows |
+| opencode | `${XDG_CONFIG_HOME:-$AGENT_HOME/.config}/opencode/AGENTS.md` (copied) | `build/AGENTS.md` |
+| opencode | `…/opencode/opencode.json` (mutated) | `mcp.<name>` |
+| opencode | `…/opencode/plugins/coding-agent-config.js` (generated) | points at the hooks directory below |
+| opencode | `$AGENT_HOME/.coding-agent-config/harness-hooks` (copied) | `hooks/` + `harnesses/` |
+| opencode | `$AGENT_HOME/.claude/skills/<name>` (copied per skill) | shared with the Claude Code target above |
 | Codex CLI (review only) | `$AGENT_HOME/.cache/coding-agent-config/codex-review-home/` (generated) | `templates/review/rules.md` + `rules/`, with `--codex-review` |
 
 Codex reads `AGENTS.override.md` in preference to `AGENTS.md` at every level.
@@ -265,7 +275,7 @@ re-adds an entry for a script it already registered under a wider matcher.
 
 | Hook | Harness | Event | Matcher | Installed when |
 |---|---|---|---|---|
-| `code-navigation-reminder.sh` | Claude Code | `PreToolUse` | `Grep\|Read` | always |
+| `code-navigation-reminder.sh` | Claude Code, opencode | `PreToolUse` | `Grep\|Read` | always |
 | `codex-commit-review.sh` | Claude Code | `PreToolUse` | `Bash` | `--codex-review` |
 | `cursor-commit-review.sh` | Cursor | `beforeShellExecution` | — | `--codex-review` |
 | `deepseek-commit-review.sh` | DeepSeek Harness | `PreToolUse` | `Bash\|bash` | `--codex-review` |
@@ -370,8 +380,9 @@ review root re-reading the same rule files it was started with.
 
 The install also registers MCP servers referenced by the rules into
 `~/.claude.json` (`mcpServers.<name>`), `~/.codex/config.toml`
-(`[mcp_servers.<name>]`) and `~/.cursor/mcp.json` (`mcpServers.<name>`, with no
-`type` key — Cursor infers stdio from `command`). Each file is backed up to
+(`[mcp_servers.<name>]`), `~/.cursor/mcp.json` (`mcpServers.<name>`, with no
+`type` key — Cursor infers stdio from `command`) and opencode's `opencode.json`
+(`mcp.<name>`; a file with comments is left alone with a warning). Each file is backed up to
 `<path>.bak.<TS>` the first time a run actually changes it.
 
 | MCP | npm package | Installed when | Env vars |
@@ -422,6 +433,16 @@ A row that mounts a plugin is always inserted; a row that targets an entry the
 profile's bundle tree does not have is skipped by `dsh`, which reports the
 missing id itself.
 
+### opencode
+
+opencode has no `settings.json` hooks; it loads JavaScript plugins. The install
+writes a small plugin that runs `hooks/registrations.json` around opencode's own
+tool calls, with the tool names and arguments mapped to the ones Claude Code
+uses, so a hook script needs no opencode branch. A `PreToolUse` context is
+appended to the tool output, since opencode has no place for it before the call,
+and an idle session stands for `Stop`. The plugin needs `bash` and `jq` on
+`PATH`.
+
 ## Orchestration
 
 Every agent can run sub-agents, and all are conservative about it by default.
@@ -434,6 +455,11 @@ authorization that makes the agent actually use it.
 | Codex | `features.multi_agent` and `agents.enabled` — two independent gates, either one off keeps `spawn_agent` away from the model. Both ship on, so this only undoes a deliberate opt-out | the same rule, inlined into `~/.codex/AGENTS.md` |
 | Cursor | nothing to flip — sub-agents need no config gate | the same rule, published as `~/.cursor/rules/process-orchestration.mdc` |
 | DeepSeek Harness | nothing to flip — the `subagent` tools are on by default | a `dsh-system-prompt/persona` row in the home patch: the deployment persona states the standing delegation authorization |
+| opencode | nothing to flip | the same rule, inlined into its `AGENTS.md` |
+
+The rule prefers background sessions in their own git worktrees
+(`claude --bg`, `codex exec`) for work that ends in a branch, a PR or a report,
+and keeps sub-agents for short lookups and for harnesses without such sessions.
 
 The authorization half is not decoration. Codex ships this in the description
 of its `spawn_agent` tool:
@@ -475,10 +501,11 @@ remove the stale global package first if you need to force a downgrade).
 ./scripts/install.sh codex  [--sdd] [--teams] [--codex-review] [--lang=ru|en]  # only Codex (also runs build)
 ./scripts/install.sh cursor [--teams] [--codex-review] [--lang=ru|en]          # only Cursor (also runs build-cursor)
 ./scripts/install.sh deepseek [--teams] [--codex-review] [--lang=ru|en]        # only DeepSeek Harness (also runs build)
+./scripts/install.sh opencode [--teams] [--codex-review] [--lang=ru|en]        # only opencode (also runs build)
 ./scripts/install.sh all    [--sdd] [--teams] [--codex-review] [--lang=ru|en]
 ```
 
-`--sdd` has no cursor or deepseek target: `agent-sdd` installs for claude and
+`--sdd` has no cursor, deepseek or opencode target: `agent-sdd` installs for claude and
 codex only, and those modes say so instead of failing.
 
 ## Adding a new skill
@@ -497,8 +524,10 @@ are untouched. A same-name collision is backed up to
 
 ## Adding a new hook
 
-Drop `hooks/<name>.sh`, then add an `install_hook` call in `install_claude`
-in `scripts/install.sh`, or an `install_cursor_hook` call in `install_cursor`.
+Drop `hooks/<name>.sh`, then add its event and matcher to
+`hooks/registrations.json`, which covers Claude Code and opencode. A hook behind
+a flag gets an `install_hook` call in `install_claude` in `scripts/install.sh`
+instead, and Cursor an `install_cursor_hook` call in `install_cursor`.
 
 The harnesses do not all share a hook protocol: Claude Code passes
 `tool_name` / `tool_input` and reads `hookSpecificOutput`, Cursor passes the
@@ -522,7 +551,7 @@ this install should:
 2. `source <submodule>/scripts/lib/install-lib.sh` from its own
    `scripts/install.sh`.
 3. Call `install_tree`, `install_file`, `remove_installed_tree`,
-   `install_hook`, `install_cursor_hook`, `install_skills`,
+   `install_hook`, `install_registered_hooks`, `install_cursor_hook`, `install_skills`,
    `install_permission_rules`, `install_teams_env`, `install_codex_subagents`,
    `install_codex_review_hook`, `install_cursor_review_hook`,
    `install_codex_review_skills`, `install_deepseek`, `build_cursor_rules`,
@@ -530,7 +559,7 @@ this install should:
    `ensure_mcp_npm_global`, `ensure_agent_sdd`, `mcp_launch_spec`,
    `register_mcp_claude`, `register_mcp_codex`, `register_mcp_cursor`,
    `register_core_mcp_claude`, `register_core_mcp_codex`,
-   `register_core_mcp_cursor`, etc. with paths inside the extension repo, and
+   `register_core_mcp_cursor`, `register_core_mcp_opencode`, etc. with paths inside the extension repo, and
    append its own
    `## <Section>` blocks to `$AGENT_HOME/.claude/CLAUDE.md` after the core
    driver has written it.

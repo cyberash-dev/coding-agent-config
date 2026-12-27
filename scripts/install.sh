@@ -2,7 +2,7 @@
 # Copy this repo's rules, hooks and skills into per-user agent config locations
 # and register hooks in ~/.claude/settings.json.
 #
-# Usage: install.sh <claude|codex|cursor|deepseek|all> [--sdd] [--teams]
+# Usage: install.sh <claude|codex|cursor|deepseek|opencode|all> [--sdd] [--teams]
 #                   [--codex-review] [--update-mcps] [--lang=ru|en]
 #
 # --lang  Pin the agent's reply language. Without it, the agent replies in
@@ -54,6 +54,11 @@
 #         instructions byte budget so the whole AGENTS.md is injected instead
 #         of being cut off.
 #
+# opencode mode
+#         Copy the flat AGENTS.md, the MCP server and a plugin that runs
+#         hooks/registrations.json into ${XDG_CONFIG_HOME:-~/.config}/opencode,
+#         and the skills into ~/.claude/skills, which opencode reads as well.
+#
 # Hooks: install.sh always installs the scripts from `hooks/`. Registration in
 # ~/.claude/settings.json and ~/.cursor/hooks.json is idempotent — the entry
 # this repo owns is replaced where it already sits, a same-name hook of the
@@ -79,7 +84,7 @@ source "$REPO_ROOT/scripts/lib/install-lib.sh"
 
 usage() {
   cat >&2 <<EOF
-Usage: $0 <claude|codex|cursor|deepseek|all> [--sdd] [--teams] [--codex-review] [--update-mcps] [--lang=ru|en]
+Usage: $0 <claude|codex|cursor|deepseek|opencode|all> [--sdd] [--teams] [--codex-review] [--update-mcps] [--lang=ru|en]
 
   claude   generate ~/.claude/CLAUDE.md, copy ~/.claude/rules and
            ~/.claude/hooks
@@ -90,7 +95,9 @@ Usage: $0 <claude|codex|cursor|deepseek|all> [--sdd] [--teams] [--codex-review] 
   deepseek build AGENTS.md, copy it to ${DSH_HOME:-~/.dsh}/AGENTS.md, copy
            skills into ~/.agents/skills and add the MCP and hook rows to
            the DSH profile patches
-  all      all four
+  opencode build AGENTS.md, copy it, the MCP server and the hooks plugin into
+           ${XDG_CONFIG_HOME:-~/.config}/opencode, skills into ~/.claude/skills
+  all      all five
 
   --lang   pin the reply language to ru or en. Omit to keep replying in
            the operator's own language.
@@ -138,10 +145,10 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# Codex has no hook configuration of its own, so the codex mode has nowhere to
-# put the review hook. Say what the flag does there instead of leaving the
+# Codex has no hook configuration of its own, and the opencode plugin runs only
+# hooks/registrations.json, so neither mode installs the review hook. Say what the flag does there instead of leaving the
 # missing hook unexplained.
-if [[ "$CODEX_REVIEW" -eq 1 && "$MODE" == "codex" ]]; then
+if [[ "$CODEX_REVIEW" -eq 1 && ( "$MODE" == "codex" || "$MODE" == "opencode" ) ]]; then
   echo "install.sh: --codex-review installs the review skills; the commit hook is claude/cursor/deepseek only" >&2
 fi
 
@@ -195,7 +202,7 @@ install_claude() {
   install_codex_review_skills "$CODEX_REVIEW" "$REVIEW_SKILLS" "$AGENT_HOME/.claude/skills"
 
   remove_hook "$AGENT_HOME/.claude/hooks/lsp-reminder.sh" "PreToolUse"
-  install_hook "$AGENT_HOME/.claude/hooks/code-navigation-reminder.sh" "Grep|Read" "PreToolUse"
+  install_registered_hooks "$REPO_ROOT/hooks/registrations.json" "$AGENT_HOME/.claude/hooks"
   install_codex_review_hook "$CODEX_REVIEW"
 
   register_core_mcp_claude
@@ -209,9 +216,7 @@ install_codex() {
   if [[ -e "$CODEX_CONFIG_DIR/AGENTS.override.md" ]]; then
     echo "  ! $CODEX_CONFIG_DIR/AGENTS.override.md shadows AGENTS.md; Codex will not read this install" >&2
   fi
-  local build_args=(--lang="$LANG_MODE")
-  [[ "$TEAMS" -eq 1 ]] && build_args+=(--teams)
-  "$REPO_ROOT/scripts/build.sh" "${build_args[@]}"
+  build_flat_instructions
   install_file "$REPO_ROOT/build/AGENTS.md" "$CODEX_CONFIG_DIR/AGENTS.md"
   install_skills "$REPO_ROOT/skills" "$AGENT_HOME/.agents/skills"
   install_codex_review_skills "$CODEX_REVIEW" "$REVIEW_SKILLS" "$AGENT_HOME/.agents/skills"
@@ -219,6 +224,28 @@ install_codex() {
 
   register_core_mcp_codex
   install_codex_subagents "$TEAMS"
+}
+
+# build/AGENTS.md, the flat instructions Codex and opencode read.
+build_flat_instructions() {
+  local build_args=(--lang="$LANG_MODE")
+  [[ "$TEAMS" -eq 1 ]] && build_args+=(--teams)
+  "$REPO_ROOT/scripts/build.sh" "${build_args[@]}"
+}
+
+install_opencode() {
+  echo "[opencode]"
+  build_flat_instructions
+  install_file "$REPO_ROOT/build/AGENTS.md" "$OPENCODE_CONFIG_DIR/AGENTS.md"
+  # opencode reads ~/.claude/skills, so both modes share one copy.
+  install_skills "$REPO_ROOT/skills" "$AGENT_HOME/.claude/skills"
+  install_codex_review_skills "$CODEX_REVIEW" "$REVIEW_SKILLS" "$AGENT_HOME/.claude/skills"
+
+  install_harness_hooks "$REPO_ROOT" "$HARNESS_HOOKS_DIR"
+  write_generated "$OPENCODE_CONFIG_DIR/plugins/coding-agent-config.js" \
+    "$(opencode_plugin_stub "$HARNESS_HOOKS_DIR")"
+
+  register_core_mcp_opencode
 }
 
 install_deepseek_mode() {
@@ -247,8 +274,8 @@ install_cursor() {
 }
 
 case "$MODE" in
-  claude|codex|cursor|deepseek|all) ;;
-  *)                                usage ;;
+  claude|codex|cursor|deepseek|opencode|all) ;;
+  *) usage ;;
 esac
 
 require_deps
@@ -263,7 +290,8 @@ case "$MODE" in
   codex)  install_codex ;;
   cursor) install_cursor ;;
   deepseek) install_deepseek_mode ;;
-  all)    install_claude; install_codex; install_cursor; install_deepseek_mode ;;
+  opencode) install_opencode ;;
+  all)    install_claude; install_codex; install_cursor; install_deepseek_mode; install_opencode ;;
 esac
 
 # One review home per user: every surface runs its review through the same
@@ -273,10 +301,10 @@ install_codex_review_home "$CODEX_REVIEW" "$REPO_ROOT" \
 
 # agent-sdd writes its own rules/skill/hooks into the target config(s); run it
 # last so the build steps finish before agent-sdd appends to the installed
-# ~/.codex/AGENTS.md. It targets claude and codex; there is no cursor or DSH
-# mode.
+# ~/.codex/AGENTS.md. It targets claude and codex; there is no cursor, DSH or
+# opencode mode.
 if [[ "$SDD" -eq 1 ]]; then
-  if [[ "$MODE" == "cursor" || "$MODE" == "deepseek" ]]; then
+  if [[ "$MODE" == "cursor" || "$MODE" == "deepseek" || "$MODE" == "opencode" ]]; then
     echo "install.sh: agent-sdd has no $MODE target; skipping 'sdd install'" >&2
   elif command -v sdd >/dev/null 2>&1; then
     sdd install "$MODE"

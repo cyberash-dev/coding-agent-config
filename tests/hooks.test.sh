@@ -281,6 +281,28 @@ test_dedupe_hooks_collapses_a_command_registered_for_every_tool_and_for_one() {
   [[ "$(jq -c '[.hooks.PostToolUse[].matcher]' "$SETTINGS")" == '[null]' ]]
 }
 
+test_registered_hooks_are_installed_with_their_event_and_matcher() {
+  sandbox
+  printf '%s' '{"PreToolUse":[{"matcher":"Grep|Read","script":"code-navigation-reminder.sh"}],"Stop":[{"matcher":"","script":"check-on-stop.sh"}]}' \
+    > "$TMP_ROOT/registrations.json"
+
+  install_registered_hooks "$TMP_ROOT/registrations.json" "$TMP_ROOT/hooks" >/dev/null
+
+  [[ "$(jq -r '.hooks.PreToolUse[0].matcher' "$SETTINGS")" == "Grep|Read" ]] \
+    && [[ "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$SETTINGS")" \
+          == "$TMP_ROOT/hooks/code-navigation-reminder.sh" ]] \
+    && [[ "$(jq -r '.hooks.Stop[0].hooks[0].command' "$SETTINGS")" \
+          == "$TMP_ROOT/hooks/check-on-stop.sh" ]] \
+    && [[ "$(jq -r '.hooks.Stop[0] | has("matcher")' "$SETTINGS")" == "false" ]]
+}
+
+test_every_registered_hook_script_exists() {
+  local script
+  while IFS= read -r script; do
+    [[ -x "$ROOT/hooks/$script" ]] || return 1
+  done < <(jq -r '.[][] | .script' "$ROOT/hooks/registrations.json")
+}
+
 run_test() {
   local name="$1"
   if "$name"; then
@@ -313,3 +335,5 @@ run_test test_dedupe_cursor_hooks_collapses_repeats
 run_test test_claude_hook_keeps_the_file_formatting_when_the_entry_is_there
 run_test test_dedupe_hooks_keeps_one_command_registered_for_different_tools
 run_test test_dedupe_hooks_collapses_a_command_registered_for_every_tool_and_for_one
+run_test test_registered_hooks_are_installed_with_their_event_and_matcher
+run_test test_every_registered_hook_script_exists
