@@ -269,6 +269,10 @@ re-adds an entry for a script it already registered under a wider matcher.
 | `cursor-commit-review.sh` | Cursor | `beforeShellExecution` | — | `--codex-review` |
 | `deepseek-commit-review.sh` | DeepSeek Harness | `PreToolUse` | `Bash\|bash` | `--codex-review` |
 
+The navigation reminder speaks up only for a source file over 200 lines or a
+search by identifier, and never decides the permission.
+`CODE_NAV_REMINDER_DISABLED=1` mutes it.
+
 Cursor has no equivalent of the navigation reminder: a hook there can hand the
 agent a message only when it *refuses* the action, and `beforeReadFile` cannot
 inject context at all. The same guidance reaches Cursor as the always-applied
