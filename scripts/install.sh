@@ -21,7 +21,7 @@
 #         ~/.claude/settings.json (without the flag, the key is removed) and
 #         both Codex gates — features.multi_agent and agents.enabled — in
 #         ~/.codex/config.toml (without the flag, the config is left as-is).
-#         It also adds rules/orchestration.md to the generated CLAUDE.md /
+#         It also adds rules/process/orchestration.md to the generated CLAUDE.md /
 #         AGENTS.md — the standing authorization both agents need before they
 #         delegate on their own.
 #
@@ -97,7 +97,7 @@ Usage: $0 <claude|codex|cursor|deepseek|all> [--sdd] [--teams] [--codex-review] 
   --sdd    install the \`agent-sdd\` npm package globally, then run
            \`sdd install <mode>\` so agent-sdd installs its own
            SDD rules, skill, and hooks.
-  --teams  install rules/orchestration.md into the generated instructions and
+  --teams  install rules/process/orchestration.md into the generated instructions and
            turn delegation on: CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1 in
            ~/.claude/settings.json, features.multi_agent + agents.enabled in
            ~/.codex/config.toml
@@ -173,7 +173,7 @@ require_deps() {
   exit 1
 }
 
-# MCP servers referenced by core rules (rules/code-navigation.md → code-skeleton).
+# MCP servers referenced by core rules (rules/process/code-navigation.md → code-skeleton).
 # Each entry is registered in ~/.claude.json or ~/.codex/config.toml depending
 # on the install mode, after a single global npm install.
 ensure_core_mcp_packages() {
@@ -184,10 +184,12 @@ ensure_core_mcp_packages() {
 install_claude() {
   echo "[claude]"
   write_generated "$AGENT_HOME/.claude/CLAUDE.md" \
-    "$(cat "$REPO_ROOT/CLAUDE.md"; printf '\n'; \
-       teams_section "$TEAMS" "$REPO_ROOT/templates/teams"; \
-       language_section "$LANG_MODE" "$REPO_ROOT/templates/language")"
-  install_tree "$REPO_ROOT/rules" "$AGENT_HOME/.claude/rules"
+    "$(claude_md "$REPO_ROOT/CLAUDE.md" "$REPO_ROOT/templates" "$TEAMS" "$LANG_MODE")"
+  local rules_staging
+  rules_staging="$(mktemp -d)"
+  stage_claude_rules "$TEAMS" "$REPO_ROOT" "$rules_staging"
+  install_tree "$rules_staging" "$AGENT_HOME/.claude/rules"
+  rm -rf "$rules_staging"
   install_tree "$REPO_ROOT/hooks" "$AGENT_HOME/.claude/hooks"
   install_skills "$REPO_ROOT/skills" "$AGENT_HOME/.claude/skills"
   install_codex_review_skills "$CODEX_REVIEW" "$REVIEW_SKILLS" "$AGENT_HOME/.claude/skills"

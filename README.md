@@ -19,7 +19,9 @@ git submodule and reuse `scripts/lib/install-lib.sh` (see
 ```
 .
 ├── CLAUDE.md           # entry point for Claude Code (uses @rules/* imports)
-├── rules/              # universal code-quality and process rules
+├── rules/
+│   ├── code/           # rules checkable from a diff: the writing agent and the reviewer
+│   └── process/        # how the agent works: the writing agent only
 ├── hooks/              # hooks installed unconditionally
 ├── skills/             # SKILL.md bundles, copied per-skill into every agent
 ├── codex-review/       # opt-in review bundle, installed only with --codex-review
@@ -32,7 +34,7 @@ git submodule and reuse `scripts/lib/install-lib.sh` (see
 │   ├── AGENTS.md       #   flat file for Codex (built from CLAUDE.md + imports)
 │   ├── AGENTS.deepseek.md #   the same flat file, the copy the deepseek mode installs
 │   └── cursor/rules/   #   one .mdc per rule for Cursor (frontmatter + body)
-├── tests/              # `bash tests/<name>.test.sh`, `python3 tests/<name>.test.py`
+├── tests/              # `bash tests/<name>.test.sh`, `python3 tests/<name>.test.py`, `node --test tests/*.test.mjs`
 └── scripts/
     ├── build.sh        # rebuild build/AGENTS.md
     ├── build-cursor.sh # rebuild build/cursor/rules/*.mdc
@@ -45,9 +47,8 @@ git submodule and reuse `scripts/lib/install-lib.sh` (see
 
 ### What's where, and why
 
-- **`rules/`** — universal coding rules (naming, architecture, typescript,
-  python, testing, commits, errors, review, code-navigation, workflow,
-  simplicity). Apply on every machine.
+- **`rules/`** — universal rules, applied on every machine. See
+  [Where a rule goes](#where-a-rule-goes).
 - **Spec-Driven Development** — the [`agent-sdd`](https://www.npmjs.com/package/agent-sdd)
   npm package, the Spec-Driven Development tool. Touched only with `--sdd`:
   install.sh installs it globally (`npm install -g agent-sdd`), then runs
@@ -71,11 +72,10 @@ git submodule and reuse `scripts/lib/install-lib.sh` (see
   `scripts/review-output.schema.json`. `codex-commit-review.sh` runs its review
   through that script, so hook and skills share one review policy.
 - **`templates/review/rules.md`** — the rule index the review is generated
-  from. `install.sh --codex-review` inlines it into the review's own
-  `AGENTS.md` (see [Review cost](#review-cost)). Process, navigation,
-  orchestration and output-style rules are left out: a read-only reviewer drives
-  no workflow and talks to no operator, and every rule it carries is re-sent on
-  each turn of the review.
+  from: every file of `rules/code/`. `install.sh --codex-review` inlines it into the review's own
+  `AGENTS.md` (see [Review cost](#review-cost)). `rules/process/` is left out: a read-only
+  reviewer drives no workflow and talks to no operator, and every rule it
+  carries is re-sent on each turn of the review.
 - **`scripts/lib/install-lib.sh`** — shell library exposing the copy,
   hook-registration, permission/env, MCP-registration, rule-generation and
   import-inlining primitives. Sourced by this repo's drivers and intended to be
@@ -99,6 +99,20 @@ Cursor ignores plain `.md` in a rules directory, so
 `scripts/build-cursor.sh` republishes each rule as `<name>.mdc` with
 `alwaysApply: true` frontmatter and the description taken from the same
 `CLAUDE.md` index line.
+
+### Where a rule goes
+
+| Kind of rule | Directory | Read by |
+|---|---|---|
+| A requirement checkable from a diff and the files it touches | `rules/code/` | the writing agent and the reviewer |
+| How the agent works: workflow, commits, approvals, answer style, orchestration, navigation | `rules/process/` | the writing agent |
+
+- A file that mixes both kinds is split into files of the same name, the way
+  `coding-discipline.md` and `review.md` are. Cursor rules carry the directory in
+  their name (`code-review.mdc`, `process-review.mdc`) to keep them apart.
+- Every rule is imported from `CLAUDE.md` (`orchestration.md` from
+  `templates/teams/on.md`), and every `rules/code/` file also from
+  `templates/review/rules.md`. `tests/rules-layout.test.sh` checks both.
 
 ## Platform support
 
@@ -180,14 +194,14 @@ Windows.
 | Agent       | Target path                                 | Source                                |
 |-------------|---------------------------------------------|---------------------------------------|
 | Claude Code | `$AGENT_HOME/.claude/CLAUDE.md` (generated file) | `CLAUDE.md`                      |
-| Claude Code | `$AGENT_HOME/.claude/rules` (copied)        | `rules/`                              |
+| Claude Code | `$AGENT_HOME/.claude/rules` (copied)        | `rules/`; `process/orchestration.md` only with `--teams`, since Claude Code loads every file there |
 | Claude Code | `$AGENT_HOME/.claude/hooks` (copied)        | `hooks/`                              |
 | Claude Code | `$AGENT_HOME/.claude/settings.json` (mutated) | hook entries idempotently upserted; `env` with `--teams` |
 | Claude Code | `$AGENT_HOME/.claude/skills/<name>` (copied per skill) | `skills/<name>/`, plus `codex-review/skills/<name>/` with `--codex-review` |
 | Codex CLI / IDE | `${CODEX_HOME:-$AGENT_HOME/.codex}/AGENTS.md` (copied) | `build/AGENTS.md` |
 | Codex CLI / IDE | `${CODEX_HOME:-$AGENT_HOME/.codex}/config.toml` (mutated) | `[mcp_servers.<name>]`; `features.multi_agent` + `agents.enabled` with `--teams` |
 | Codex CLI / IDE | `$AGENT_HOME/.agents/skills/<name>` (copied per skill) | `skills/<name>/`, plus `codex-review/skills/<name>/` with `--codex-review` |
-| Cursor | `$AGENT_HOME/.cursor/rules/<name>.mdc` (generated, one per rule) | `build/cursor/rules/`, built from `CLAUDE.md` + `rules/` |
+| Cursor | `$AGENT_HOME/.cursor/rules/<code\|process>-<name>.mdc` (generated, one per rule) | `build/cursor/rules/`, built from `CLAUDE.md` + `rules/` |
 | Cursor | `$AGENT_HOME/.cursor/hooks` (copied)        | `hooks/`                              |
 | Cursor | `$AGENT_HOME/.cursor/hooks.json` (mutated)  | `beforeShellExecution` entry with `--codex-review` |
 | Cursor | `$AGENT_HOME/.cursor/mcp.json` (mutated)    | `mcpServers.<name>`                   |
@@ -258,7 +272,7 @@ re-adds an entry for a script it already registered under a wider matcher.
 Cursor has no equivalent of the navigation reminder: a hook there can hand the
 agent a message only when it *refuses* the action, and `beforeReadFile` cannot
 inject context at all. The same guidance reaches Cursor as the always-applied
-`code-navigation.mdc` rule instead.
+`process-code-navigation.mdc` rule instead.
 
 `codex-commit-review.sh` is opt-in on purpose: before every `git commit`
 it runs a read-only `codex` review of the uncommitted changes and
@@ -411,9 +425,9 @@ authorization that makes the agent actually use it.
 
 | | Runtime switch | Authorization |
 |---|---|---|
-| Claude Code | `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` — a sub-agent that Claude names becomes a teammate: own session, own context, direct messaging, shared task list | `rules/orchestration.md`, imported from the generated `~/.claude/CLAUDE.md` |
+| Claude Code | `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` — a sub-agent that Claude names becomes a teammate: own session, own context, direct messaging, shared task list | `rules/process/orchestration.md`, imported from the generated `~/.claude/CLAUDE.md` |
 | Codex | `features.multi_agent` and `agents.enabled` — two independent gates, either one off keeps `spawn_agent` away from the model. Both ship on, so this only undoes a deliberate opt-out | the same rule, inlined into `~/.codex/AGENTS.md` |
-| Cursor | nothing to flip — sub-agents need no config gate | the same rule, published as `~/.cursor/rules/orchestration.mdc` |
+| Cursor | nothing to flip — sub-agents need no config gate | the same rule, published as `~/.cursor/rules/process-orchestration.mdc` |
 | DeepSeek Harness | nothing to flip — the `subagent` tools are on by default | a `dsh-system-prompt/persona` row in the home patch: the deployment persona states the standing delegation authorization |
 
 The authorization half is not decoration. Codex ships this in the description
@@ -434,7 +448,8 @@ and teammates cannot spawn teammates of their own.
 
 ## Editing rules
 
-Edit files under `rules/` or `hooks/` directly, then re-run the install — every
+A new rule goes to `rules/code/` or `rules/process/` (see
+[Where a rule goes](#where-a-rule-goes)). Edit files under `rules/` or `hooks/` directly, then re-run the install — every
 target is a copy, so nothing reaches an agent until it is copied again:
 
 ```bash
@@ -531,7 +546,7 @@ header and remain backwards-compatible across patch releases.
   install.sh only touches subdirs that match a name in this repo's `skills/` or
   `codex-review/skills/`, and dropping the review bundle removes only the files
   its own manifest lists.
-- Rules you keep in `~/.cursor/rules/` yourself — only `<name>.mdc` files this
+- Rules you keep in `~/.cursor/rules/` yourself — only `.mdc` files this
   repo generated are written or removed there. Cursor's account-synced User
   Rules, project `.cursor/rules/`, and `~/.cursor/plugins/` are not touched.
 - `~/.codex/config.toml` — only `[mcp_servers.<name>]` and, with `--teams`,

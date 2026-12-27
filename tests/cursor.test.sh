@@ -52,6 +52,19 @@ test_cursor_rules_are_written_one_per_index_entry() {
     && [[ -f "$TMP_ROOT/out/testing.mdc" ]]
 }
 
+test_cursor_rules_keep_same_name_rules_of_different_directories_apart() {
+  sandbox
+  mkdir -p "$TMP_ROOT/rules/code" "$TMP_ROOT/rules/process"
+  printf 'code body\n' > "$TMP_ROOT/rules/code/review.md"
+  printf 'process body\n' > "$TMP_ROOT/rules/process/review.md"
+  printf -- '- @rules/code/review.md — code\n- @rules/process/review.md — process\n' > "$TMP_ROOT/CLAUDE.md"
+
+  build_cursor_rules "$TMP_ROOT/CLAUDE.md" "$TMP_ROOT" "$TMP_ROOT/out" >/dev/null
+
+  assert_contains "$(cat "$TMP_ROOT/out/code-review.mdc")" "code body" \
+    && assert_contains "$(cat "$TMP_ROOT/out/process-review.mdc")" "process body"
+}
+
 test_cursor_rule_always_applies_and_keeps_the_body() {
   sandbox
 
@@ -118,10 +131,10 @@ test_build_cursor_script_adds_orchestration_only_with_teams() {
   sandbox
 
   bash "$ROOT/scripts/build-cursor.sh" >/dev/null
-  [[ ! -e "$ROOT/build/cursor/rules/orchestration.mdc" ]] || return 1
+  [[ ! -e "$ROOT/build/cursor/rules/process-orchestration.mdc" ]] || return 1
 
   bash "$ROOT/scripts/build-cursor.sh" --teams >/dev/null
-  [[ -f "$ROOT/build/cursor/rules/orchestration.mdc" ]]
+  [[ -f "$ROOT/build/cursor/rules/process-orchestration.mdc" ]]
 }
 
 test_build_cursor_script_writes_the_language_rule() {
@@ -178,6 +191,7 @@ run_test() {
 }
 
 run_test test_cursor_rules_are_written_one_per_index_entry
+run_test test_cursor_rules_keep_same_name_rules_of_different_directories_apart
 run_test test_cursor_rule_always_applies_and_keeps_the_body
 run_test test_cursor_rule_carries_the_description_from_the_index
 run_test test_cursor_rule_quotes_a_description_holding_a_colon

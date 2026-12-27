@@ -28,6 +28,8 @@
 #   inline_imports <source_file> <output_file> <prefix>=<root> [<prefix>=<root>...]
 #   build_cursor_rules <index_file> <rules_root> <out_dir>
 #   write_cursor_rule <out_file> <description> <body_file>
+#   claude_md <index_file> <templates_dir> <teams 0|1> <lang>
+#   stage_claude_rules <teams 0|1> <rules_root> <staging_dir>
 #   teams_section <0|1> <templates_dir>
 #   language_section <lang> <templates_dir>
 #   ensure_agent_sdd
@@ -1419,9 +1421,10 @@ inline_imports() {
   ' "$source_file" > "$output_file"
 }
 
-# Generate one Cursor rule per `- @rules/<name>.md — <description>` entry of
+# Generate one Cursor rule per `- @rules/<path>.md — <description>` entry of
 # <index_file>, reading bodies from <rules_root>/rules/ and writing
-# <out_dir>/<name>.mdc. Cursor ignores plain .md in a rules directory, so the
+# <out_dir>/<path with - for />.mdc: rules/code/ and rules/process/ hold files of
+# the same name. Cursor ignores plain .md in a rules directory, so the
 # body is republished with frontmatter; `alwaysApply` is what an @-import in
 # CLAUDE.md amounts to for Claude Code.
 build_cursor_rules() {
@@ -1431,18 +1434,18 @@ build_cursor_rules() {
 
   mkdir -p "$out_dir"
 
-  local entry_re='^- @rules/([A-Za-z0-9_-]+)\.md([[:space:]]+—[[:space:]]+(.*))?$'
-  local line name description body
+  local entry_re='^- @rules/([A-Za-z0-9_/-]+)\.md([[:space:]]+—[[:space:]]+(.*))?$'
+  local line rule description body
   while IFS= read -r line || [[ -n "$line" ]]; do
     [[ "$line" =~ $entry_re ]] || continue
-    name="${BASH_REMATCH[1]}"
+    rule="${BASH_REMATCH[1]}"
     description="${BASH_REMATCH[3]}"
-    body="$rules_root/rules/$name.md"
+    body="$rules_root/rules/$rule.md"
     if [[ ! -f "$body" ]]; then
-      echo "install-lib: rule missing: rules/$name.md" >&2
+      echo "install-lib: rule missing: rules/$rule.md" >&2
       exit 1
     fi
-    write_cursor_rule "$out_dir/$name.mdc" "$description" "$body"
+    write_cursor_rule "$out_dir/${rule//\//-}.mdc" "$description" "$body"
   done < "$index_file"
 }
 
@@ -1464,6 +1467,34 @@ write_cursor_rule() {
     printf -- '---\n\n'
     cat "$body_file"
   } > "$out_file"
+}
+
+# Print the generated ~/.claude/CLAUDE.md: <index_file>, then the orchestration
+# section for <teams> and the language section for <lang>, read from
+# <templates_dir>/teams and <templates_dir>/language.
+claude_md() {
+  local index_file="$1"
+  local templates_dir="$2"
+  local teams="$3"
+  local lang="$4"
+
+  cat "$index_file"
+  printf '\n'
+  teams_section "$teams" "$templates_dir/teams"
+  language_section "$lang" "$templates_dir/language"
+}
+
+# Copy the rules Claude Code installs into <staging_dir>, leaving out
+# process/orchestration.md when teams is off: Claude Code loads every file under
+# ~/.claude/rules whether CLAUDE.md imports it or not.
+stage_claude_rules() {
+  local teams="$1"
+  local rules_root="$2"
+  local staging_dir="$3"
+
+  mkdir -p "$staging_dir"
+  cp -Rp "$rules_root/rules/." "$staging_dir/"
+  [[ "$teams" -eq 1 ]] || rm -f "$staging_dir/process/orchestration.md"
 }
 
 # Print the orchestration section for <enabled> (0|1), read from
@@ -1904,7 +1935,7 @@ _npm_global_bin_entry() {
   native_path "$root/$pkg/$relative"
 }
 
-# Register the code-skeleton MCP referenced by rules/code-navigation.md, if its
+# Register the code-skeleton MCP referenced by rules/process/code-navigation.md, if its
 # bin made it onto PATH.
 register_core_mcp_claude() {
   _register_core_mcp claude

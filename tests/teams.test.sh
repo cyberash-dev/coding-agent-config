@@ -67,7 +67,7 @@ test_teams_section_is_empty_when_teams_are_not_requested() {
 }
 
 test_teams_section_imports_the_orchestration_rule() {
-  assert_contains "$(teams_section 1 "$ROOT/templates/teams")" "@rules/orchestration.md"
+  assert_contains "$(teams_section 1 "$ROOT/templates/teams")" "@rules/process/orchestration.md"
 }
 
 test_teams_section_fails_on_a_missing_fragment() {

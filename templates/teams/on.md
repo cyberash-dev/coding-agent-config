@@ -1,3 +1,3 @@
 ## Orchestration
-- @rules/orchestration.md — delegation-first defaults, when to spawn agents, guardrails
+- @rules/process/orchestration.md — delegation-first defaults, background sessions, when to spawn agents, guardrails
 

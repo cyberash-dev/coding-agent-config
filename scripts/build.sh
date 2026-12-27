@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build a flat AGENTS.md for Codex by inlining @rules/*.md references from
+# Build a flat AGENTS.md for Codex by inlining @rules/{code,process}/*.md references from
 # CLAUDE.md.
 #
 # Usage: build.sh [--out=<file>] [--lang=ru|en] [--teams]
@@ -11,10 +11,10 @@
 # --lang  Pin the reply language appended to the flat file. Defaults to the
 #         operator's own language when omitted.
 #
-# --teams Inline rules/orchestration.md, the standing authorization Codex and
+# --teams Inline rules/process/orchestration.md, the standing authorization Codex and
 #         DSH need before they will spawn sub-agents on their own.
 #
-# Source of truth: <repo>/CLAUDE.md, <repo>/rules/*.md,
+# Source of truth: <repo>/CLAUDE.md, <repo>/rules/{code,process}/*.md,
 #                  <repo>/templates/{language,teams}/*.md.
 # Output:          <repo>/build/AGENTS.md (always overwritten).
 

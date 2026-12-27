@@ -7,9 +7,9 @@
 # --lang  Pin the reply language emitted as language.mdc. Defaults to the
 #         operator's own language when omitted.
 #
-# --teams Add rules/orchestration.md, the standing authorization for delegation.
+# --teams Add rules/process/orchestration.md, the standing authorization for delegation.
 #
-# Source of truth: <repo>/CLAUDE.md, <repo>/rules/*.md,
+# Source of truth: <repo>/CLAUDE.md, <repo>/rules/{code,process}/*.md,
 #                  <repo>/templates/{language,teams}/*.md.
 # Output:          <repo>/build/cursor/rules/*.mdc (always rebuilt).
 
