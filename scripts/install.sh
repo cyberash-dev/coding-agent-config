@@ -28,7 +28,7 @@
 # --codex-review
 #         Install the review bundle from `codex-review/`: the code-review and
 #         codex-cli-review skills, plus the codex-commit-review PreToolUse hook,
-#         which runs every `git commit` / `arc commit` through a read-only codex
+#         which runs every `git commit` through a read-only codex
 #         review driven by the codex-cli-review skill and refuses the commit so
 #         the findings reach the agent. The skills land on every surface; the hook
 #         is registered for claude (PreToolUse) and cursor (beforeShellExecution),

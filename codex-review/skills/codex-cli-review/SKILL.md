@@ -1,6 +1,6 @@
 ---
 name: codex-cli-review
-description: Run an independent, VCS-neutral code review through `codex exec` from a supplied scope file and optional rules file. Use when a hook, script, CI job, another harness, or a Codex agent needs a structured CLI review. Do not use this skill to discover Git or Arc changes.
+description: Run an independent, VCS-neutral code review through `codex exec` from a supplied scope file and optional rules file. Use when a hook, script, CI job, another harness, or a Codex agent needs a structured CLI review. Do not use this skill to discover VCS changes.
 ---
 
 # Codex CLI Review
@@ -18,7 +18,7 @@ Require:
 
 Accept an optional UTF-8 rules file containing relevant instructions from the parent context. When an agent calls this adapter, collect applicable review and code-quality rules already available to that agent and write a concise, faithful rules file.
 
-Do not run Git, Arc, or another VCS to invent a scope. Ask the caller for the scope instead.
+Do not run Git or another VCS to invent a scope. Ask the caller for the scope instead.
 
 ## Invocation
 

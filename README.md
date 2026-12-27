@@ -260,8 +260,8 @@ agent a message only when it *refuses* the action, and `beforeReadFile` cannot
 inject context at all. The same guidance reaches Cursor as the always-applied
 `code-navigation.mdc` rule instead.
 
-`codex-commit-review.sh` is opt-in on purpose: before every `git commit` /
-`arc commit` it runs a read-only `codex` review of the uncommitted changes and
+`codex-commit-review.sh` is opt-in on purpose: before every `git commit`
+it runs a read-only `codex` review of the uncommitted changes and
 refuses the commit so the findings reach the agent, which decides what to act
 on and re-runs the commit. Nothing on disk is touched by the hook. It is
 fail-open (no `codex` on PATH, or a failing review, lets the commit through

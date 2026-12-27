@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Before a `git commit` / `arc commit`, run the uncommitted changes through a
+# Before a `git commit`, run the uncommitted changes through a
 # read-only codex review and hand the findings to the agent. Nothing on disk is
 # touched. Fail-open: when codex fails the commit goes through as is, with a
 # warning.
@@ -71,24 +71,16 @@ else
 fi
 
 is_commit() {
-  local vcs="$1"
   # `\n` belongs in both char classes: a newline is a command separator (so a
   # `git commit` on its own line, after `git add` etc., is detected), AND the
   # inter-token gap must not cross a newline (so a `commit` word in a LATER
   # line — e.g. inside a following `echo "...commit..."` — is not falsely
   # matched, which used to fire the review on a no-op post-commit command).
-  local re='(^|[;&|'$'\n''][[:space:]]*)'"$vcs"'([[:space:]]+[^;&|'$'\n'']*)?[[:space:]]commit([[:space:]]|$)'
+  local re='(^|[;&|'$'\n''][[:space:]]*)git([[:space:]]+[^;&|'$'\n'']*)?[[:space:]]commit([[:space:]]|$)'
   [[ "$command" =~ $re ]]
 }
 
-vcs=""
-if is_commit git; then
-  vcs=git
-elif is_commit arc; then
-  vcs=arc
-else
-  exit 0
-fi
+is_commit || exit 0
 
 # $1 — short reason for the UI, $2 — full context for the agent (defaults to $1).
 allow() {
@@ -144,7 +136,7 @@ state_path() {
 # `( … )` and variables are not expanded — in that case resolution falls through
 # to a fail-open allow.
 resolve_commit_dir() {
-  local cmd="$1" eff="$2" vcs="$3" stmt path cflag
+  local cmd="$1" eff="$2" stmt path cflag
   while IFS= read -r stmt || [[ -n "$stmt" ]]; do
     if [[ "$stmt" =~ ^[[:space:]]*cd[[:space:]]+([^[:space:]].*)$ ]]; then
       path="${BASH_REMATCH[1]}"
@@ -161,8 +153,8 @@ resolve_commit_dir() {
       [[ -n "$path" ]] || continue
       [[ "$path" == /* ]] && eff="$path" || eff="$eff/$path"
     fi
-    if [[ "$stmt" =~ (^|[[:space:]])"$vcs"[[:space:]] && "$stmt" =~ [[:space:]]commit([[:space:]]|$) ]]; then
-      if [[ "$vcs" == git && "$stmt" == *" -C "* ]]; then
+    if [[ "$stmt" =~ (^|[[:space:]])git[[:space:]] && "$stmt" =~ [[:space:]]commit([[:space:]]|$) ]]; then
+      if [[ "$stmt" == *" -C "* ]]; then
         local -a toks; local i
         read -ra toks <<< "$stmt"
         for ((i = 0; i < ${#toks[@]} - 1; i++)); do
@@ -179,9 +171,9 @@ resolve_commit_dir() {
   ( cd "$eff" 2>/dev/null && pwd )
 }
 
-target_dir=$(resolve_commit_dir "$command" "${cwd:-$PWD}" "$vcs")
-[[ -z "$target_dir" ]] && allow "$vcs commit: could not resolve the commit directory; review skipped." \
-  "$vcs commit: could not resolve an existing commit directory from the command. No review ran, the commit goes through as is."
+target_dir=$(resolve_commit_dir "$command" "${cwd:-$PWD}")
+[[ -z "$target_dir" ]] && allow "git commit: could not resolve the commit directory; review skipped." \
+  "git commit: could not resolve an existing commit directory from the command. No review ran, the commit goes through as is."
 
 # No codex — none of the hook's business: exit quietly, the commit takes its
 # normal path (no verdict, no context for the agent).
@@ -228,23 +220,16 @@ run_with_timeout() {
 out=$(mktmp)
 err=$(mktmp)
 
-if [[ "$vcs" == "git" ]]; then
-  vcs_root=$(git -C "$target_dir" rev-parse --show-toplevel 2>/dev/null) || true
-  [[ -z "$vcs_root" ]] && allow "git commit: repository not found; review skipped." \
-    "git commit, but no git repository was found from $target_dir. No review ran, the commit goes through as is."
-else
-  vcs_root=$( (cd "$target_dir" 2>/dev/null && arc rev-parse --show-toplevel 2>/dev/null) )
-  [[ -z "$vcs_root" ]] && vcs_root=$( (cd "$target_dir" 2>/dev/null && arc root 2>/dev/null) )
-  [[ -z "$vcs_root" ]] && allow "arc commit: working copy not found; review skipped." \
-    "arc commit, but no arc working copy was found from $target_dir. No review ran, the commit goes through as is."
-fi
+repo_root=$(git -C "$target_dir" rev-parse --show-toplevel 2>/dev/null) || true
+[[ -z "$repo_root" ]] && allow "git commit: repository not found; review skipped." \
+  "git commit, but no git repository was found from $target_dir. No review ran, the commit goes through as is."
 
 # The revision the marker belongs to: once a commit lands, the window a review
 # opened is over, and the next change is a change nobody has reviewed.
 head_revision() {
   # --verify, so a repository without a commit yields nothing rather than the
   # literal "HEAD" that plain rev-parse prints before it fails.
-  ( cd "$vcs_root" && "$vcs" rev-parse --verify HEAD 2>/dev/null ) || printf 'none'
+  ( cd "$repo_root" && git rev-parse --verify HEAD 2>/dev/null ) || printf 'none'
 }
 
 # The revision everything below is about, read before the change is collected
@@ -260,7 +245,7 @@ uncoloured() {
   sed $'s/\033\[[0-9;]*[a-zA-Z]//g'
 }
 
-status_text=$( (cd "$vcs_root" && "$vcs" status --short 2>/dev/null) | uncoloured )
+status_text=$( (cd "$repo_root" && git status --short 2>/dev/null) | uncoloured )
 [[ -n "$status_text" ]] || exit 0
 
 # A status line is two status characters, a space, then the path, which status
@@ -310,16 +295,16 @@ is_skipped_path() {
 # One path per line, relative to the root: the files the commit would add, with
 # a collapsed directory opened and ignored descendants left out. Short status
 # quotes a path that carries a space, so the listing is asked for directly and
-# the parse is a fallback for a VCS that cannot list.
+# the parse is a fallback for when that listing comes back empty.
 untracked_files() {
   local listed path
-  listed=$( (cd "$vcs_root" && "$vcs" ls-files --others --exclude-standard -z 2>/dev/null) \
+  listed=$( (cd "$repo_root" && git ls-files --others --exclude-standard -z 2>/dev/null) \
     | tr '\0' '\n' )
   if [[ -n "$listed" ]]; then
     printf '%s\n' "$listed"
     return
   fi
-  ( cd "$vcs_root" || return
+  ( cd "$repo_root" || return
     while IFS= read -r path; do
       [[ -e "$path" ]] || continue
       find "$path" -type f 2>/dev/null
@@ -332,8 +317,8 @@ untracked_files() {
 untracked_lines() {
   local path total=0
   while IFS= read -r path; do
-    [[ -f "$vcs_root/$path" ]] || continue
-    total=$((total + $(awk 'END { print NR + 0 }' "$vcs_root/$path")))
+    [[ -f "$repo_root/$path" ]] || continue
+    total=$((total + $(awk 'END { print NR + 0 }' "$repo_root/$path")))
   done < <(untracked_files)
   printf '%s' "$total"
 }
@@ -344,15 +329,15 @@ while IFS= read -r changed_path; do
 done < <(changed_paths)
 
 [[ "$reviewable_paths" -eq 1 ]] || allow \
-  "$vcs commit: prose and lock files only; review skipped." \
-  "The $vcs commit changes only paths the review gate skips ($CODEX_REVIEW_SKIP_PATHS). No review ran, the commit goes through as is."
+  "git commit: prose and lock files only; review skipped." \
+  "The git commit changes only paths the review gate skips ($CODEX_REVIEW_SKIP_PATHS). No review ran, the commit goes through as is."
 
 diff_file=$(mktmp)
 # Review what actually goes into the commit: the staged diff (`commit` commits
 # the index). The unstaged half covers the `commit -a` workflow without a
 # preceding `add`. Otherwise the unstaged diff is empty after `add` and codex
 # has nothing to review.
-(cd "$vcs_root" && { "$vcs" diff --cached 2>/dev/null; "$vcs" diff 2>/dev/null; }) >"$diff_file"
+(cd "$repo_root" && { git diff --cached 2>/dev/null; git diff 2>/dev/null; }) >"$diff_file"
 
 # What the gates parse. The file itself stays verbatim: it is what the reviewer
 # reads and what the retry is fingerprinted by, and a diff can carry an escape
@@ -382,8 +367,8 @@ has_structural_change() {
 
 changed_lines=$(( $(diff_lines) + $(untracked_lines) ))
 [[ "$changed_lines" -ge "$CODEX_REVIEW_MIN_LINES" ]] || has_structural_change || allow \
-  "$vcs commit: $changed_lines changed line(s); review skipped." \
-  "The $vcs commit changes $changed_lines line(s), under the review floor of $CODEX_REVIEW_MIN_LINES. No review ran, the commit goes through as is."
+  "git commit: $changed_lines changed line(s); review skipped." \
+  "The git commit changes $changed_lines line(s), under the review floor of $CODEX_REVIEW_MIN_LINES. No review ran, the commit goes through as is."
 
 # The skill lands in a different root per harness, and the hook may be running
 # under a harness that is not the one that installed it.
@@ -397,15 +382,15 @@ review_script() {
 }
 
 REVIEW_SCRIPT="$(review_script)" || allow "codex-cli-review skill is not installed; review skipped." \
-  "The codex-cli-review skill was not found under ~/.claude/skills, ~/.agents/skills or ~/.cursor/skills, so no review ran before the $vcs commit. Re-run install.sh with --codex-review. The commit goes through as is."
+  "The codex-cli-review skill was not found under ~/.claude/skills, ~/.agents/skills or ~/.cursor/skills, so no review ran before the git commit. Re-run install.sh with --codex-review. The commit goes through as is."
 
 # Scope handed to the reviewer; its hash is what a retry is recognised by.
 scope_file=$(mktmp)
 diff_bytes=$(wc -c < "$diff_file")
 {
-  printf 'Review the current uncommitted %s working-copy changes.\nRepository root: %s\n\n' "$vcs" "$vcs_root"
-  printf '<%s_status>\n%s\n</%s_status>\n\n' "$vcs" "$status_text" "$vcs"
-  printf '<%s_diff>\n' "$vcs"
+  printf 'Review the current uncommitted git working-copy changes.\nRepository root: %s\n\n' "$repo_root"
+  printf '<git_status>\n%s\n</git_status>\n\n' "$status_text"
+  printf '<git_diff>\n'
   # A diff past the cap is a generated or vendored bulk change: the reviewer
   # would re-send every byte of it on every turn, so it is cut and said to be cut.
   if [[ "$diff_bytes" -gt "$CODEX_REVIEW_MAX_SCOPE_BYTES" ]]; then
@@ -418,11 +403,11 @@ diff_bytes=$(wc -c < "$diff_file")
   else
     cat "$diff_file"
   fi
-  printf '</%s_diff>\n\n' "$vcs"
+  printf '</git_diff>\n\n'
   printf 'Inspect the exact untracked files listed by status. Read unchanged files only when needed to verify a finding. Do not scan unrelated directories.\n'
 } >"$scope_file"
 
-STATE_FILE="$(state_path "$vcs_root")"
+STATE_FILE="$(state_path "$repo_root")"
 # Fingerprint the change itself, not the scope the reviewer was handed: a
 # truncated scope hashes the same after an edit past the cut, and the retry
 # would be waved through as already reviewed.
@@ -434,8 +419,8 @@ STATE_FILE="$(state_path "$vcs_root")"
 untracked_digests() {
   local path
   while IFS= read -r path; do
-    [[ -f "$vcs_root/$path" ]] || continue
-    printf '%s %s\n' "$path" "$(text_hash < "$vcs_root/$path")"
+    [[ -f "$repo_root/$path" ]] || continue
+    printf '%s %s\n' "$path" "$(text_hash < "$repo_root/$path")"
   done < <(untracked_files)
 }
 
@@ -461,7 +446,7 @@ if [[ -f "$STATE_FILE" ]]; then
 fi
 
 run_with_timeout "$out" "$err" \
-  python3 "$REVIEW_SCRIPT" --cwd "$vcs_root" --scope-file "$scope_file"
+  python3 "$REVIEW_SCRIPT" --cwd "$repo_root" --scope-file "$scope_file"
 rc=$?
 
 review=$(cat "$out")
@@ -469,10 +454,10 @@ review=$(cat "$out")
 if [[ "$rc" -ne 0 || -z "$review" ]]; then
   err_tail=$(tail -n 5 "$err" 2>/dev/null)
   allow "codex review failed (rc=$rc); the commit goes through unreviewed." \
-    "The codex review before $vcs commit failed (rc=$rc). The changes go into the commit unreviewed. Details: ${err_tail:-no stderr}"
+    "The codex review before git commit failed (rc=$rc). The changes go into the commit unreviewed. Details: ${err_tail:-no stderr}"
 fi
 
-context="Codex review before the commit ($vcs, $vcs_root):
+context="Codex review before the commit (git, $repo_root):
 
 === REVIEW (JSON) ===
 $review
